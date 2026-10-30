@@ -1,4 +1,10 @@
 /*メインプログラム*/
+/*
+  27_Steering
+  ・ジョイスティックの入力を読み、近藤科学サーボ(ICS)へ RS485 経由で角度指令を送る
+  ・通信まわりは IcsServo.ino、操舵の計算は SteeringFunctions.ino にまとめている
+  ・ピンや通信設定は property.h で変更する
+*/
 
 #include "property.h"
 #include "pitch.h"
@@ -7,11 +13,27 @@
 ServoSet rudder;
 ServoSet elevator;
 
+//ジョイスティック入力(ノイズ除去フィルタの状態を持つ)
+JoystickInput rudder_joy   = {RUDDER_IN_PIN,   0, false};
+JoystickInput elevator_joy = {ELEVATOR_IN_PIN, 0, false};
+
 // ログ用変数（move_* で更新され、ロガーが参照する）
 volatile int last_rudder_pulse = 0;
 volatile int last_elevator_pulse = 0;
 volatile int last_rudder_input = 0;
 volatile int last_elevator_input = 0;
+
+
+//通信状態を初期化する
+static void init_ics_status(IcsStatus* st){
+  st->tx_count = 0;
+  st->ok_count = 0;
+  st->err_count = 0;
+  st->consecutive_err = 0;
+  st->last_cmd_pos = ICS_POS_CENTER;
+  st->last_feedback_pos = -1;
+  st->lost = false;
+}
 
 
 void setup(){
@@ -24,10 +46,16 @@ void setup(){
   extern void loggerSetup();
   loggerSetup();
 
+  // 近藤サーボ(ICS) + RS485 通信の初期化
+  ics_begin();
+
 //ラダーのセットアップ
   Serial.println("\nrudder setup begin.");
   rudder.name = RUDDER;
-  rudder.pulse_min_val = 830;             //サーボごとに変える!!
+  rudder.ics_id = RUDDER_ICS_ID;          //サーボID (property.h で設定)
+  rudder.reverse = false;                 //回転方向が逆なら true にする
+  init_ics_status(&rudder.ics);
+  rudder.pulse_min_val = 830;             //サーボごとに変える!! (パルス幅[us]換算。ICS値はこの5倍)
   rudder.pulse_max_val = 2220;            //サーボごとに変える!!
   rudder.input_min_val = 0;               //ジョイスティックごとに変える!!
   rudder.input_max_val = 4095;            //ジョイスティックごとに変える!!
@@ -41,8 +69,6 @@ void setup(){
   rudder.eepromAddress_down_low = 4;
   rudder.eepromAddress_down_high = 5;
 
-  rudder.handler.setPeriodHertz(50);
-  rudder.handler.attach(RUDDER_OUT_PIN, rudder.pulse_min_val, rudder.pulse_max_val);
   load_EEPROM(&rudder);
   Serial.println("rudder setup completed.");
 
@@ -50,7 +76,10 @@ void setup(){
   //エレベーターのセットアップ
   Serial.println("\nelevator setup begin.");
   elevator.name = ELEVATOR;
-  elevator.pulse_min_val = 830;           //サーボごとに変える!!
+  elevator.ics_id = ELEVATOR_ICS_ID;      //サーボID (property.h で設定)
+  elevator.reverse = false;               //回転方向が逆なら true にする
+  init_ics_status(&elevator.ics);
+  elevator.pulse_min_val = 830;           //サーボごとに変える!! (パルス幅[us]換算。ICS値はこの5倍)
   elevator.pulse_max_val = 2220;          //サーボごとに変える!!
   elevator.input_min_val = 0;             //ジョイスティックごとに変える!!
   elevator.input_max_val = 4095;          //ジョイスティックごとに変える!!
@@ -68,8 +97,6 @@ void setup(){
   elevator.eepromAddress_trim_down_low = 14;
   elevator.eepromAddress_trim_down_high = 15;
 
-  elevator.handler.setPeriodHertz(50);
-  elevator.handler.attach(ELEVATOR_OUT_PIN, elevator.pulse_min_val, elevator.pulse_max_val);
   load_EEPROM(&elevator);
   
   // デフォルト値設定（EEPROMにない異常値の場合）
@@ -83,16 +110,32 @@ void setup(){
   Serial.println("elevator setup completed.");
 
   //トリムスイッチのセットアップ
-  pinMode(TRIM_UP_PIN, INPUT_PULLUP);
-  pinMode(TRIM_DOWN_PIN, INPUT_PULLUP);
+  trim_switch_setup();
 
   //ラダーとエレベーターをニュートラル位置に動かす
-  move_rudder(&rudder, rudder.input_neutral_val);
-  move_elevator(&elevator, elevator.input_neutral_val);
+  //(サーボの電源が入ってから通信できるまで少しかかるので、返事が来るまで最大約0.5秒くり返す)
+  for (int i = 0; i < 50; i++) {
+    move_rudder(&rudder, rudder.input_neutral_val);
+    move_elevator(&elevator, elevator.input_neutral_val);
+#if ICS_READ_RESPONSE
+    if (rudder.ics.ok_count > 0 && elevator.ics.ok_count > 0) break;
+#else
+    break;
+#endif
+    delay(CONTROL_PERIOD_MS);
+  }
 
   //現在の操舵情報を表示
   print_steer_info(&rudder);
   print_steer_info(&elevator);
+
+  //サーボとの通信確認(起動時に1回)
+  ics_print_status(&rudder);
+  ics_print_status(&elevator);
+#if ICS_READ_RESPONSE
+  if (rudder.ics.ok_count == 0)   Serial.println("[WARN] RUDDER servo did not respond at startup.");
+  if (elevator.ics.ok_count == 0) Serial.println("[WARN] ELEVATOR servo did not respond at startup.");
+#endif
 
   //シリアルモニタの使い方を表示
   Serial.println("\n[USAGE]");
@@ -101,6 +144,7 @@ void setup(){
   Serial.println(" elevator : UP/N/DOWN -> [eu/en/ed]+(number)");
   Serial.println(" elevator trim(fix) : TRIMUP/TRIMDOWN -> [etu/etd]+(number)");
   Serial.println(" elevator trim(release) : send [en]+(neutral pulse)");
+  Serial.println(" status (steer + ICS communication) : [st]");
   Serial.println(" (Ex) => \"etu1500\" means \"ELEVATOR TRIMUP fixed at 1500us\"");
   Serial.println(" (Ex) => \"en1450\"  means \"ELEVATOR trim released, neutral=1450us\"");
 }
@@ -110,13 +154,17 @@ void loop(){
   //シリアル入力は非ブロッキングで処理
   update_steer_info_from_Serial();
 
-  move_rudder(&rudder, analogRead(RUDDER_IN_PIN));     //ラダーを動かす
-  move_elevator(&elevator, analogRead(ELEVATOR_IN_PIN)); //エレベーターを動かす
+  // サーボへの指令は CONTROL_PERIOD_MS ごとに一定周期で送る。
+  // ・速すぎる送信でRS485/ICSの線を埋めないため
+  // ・ノイズで1回化けても、次の周期(10ms後)に最新値で上書きされるため
+  static unsigned long last_control_ms = 0;
+  unsigned long now_ms = millis();
+  if (now_ms - last_control_ms >= CONTROL_PERIOD_MS) {
+    last_control_ms = now_ms;
 
-  // サーボのPWM周期(50Hz=20ms)よりも早く更新すると、
-  // パルスが乱れてデジタルサーボが停止するフェールセーフに入りやすくなるため、
-  // 少し長めのインターバル(30ms〜50ms)を取る
-  //delay(30);
+    move_rudder(&rudder, read_joystick(&rudder_joy));       //ラダーを動かす
+    move_elevator(&elevator, read_joystick(&elevator_joy)); //エレベーターを動かす
+  }
 
   // ロガー更新（非ブロッキング）
   extern void loggerLoop();
