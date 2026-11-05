@@ -37,6 +37,15 @@ static bool parse_positive_int(const char* s, int start_idx, int* out_val){
 static void apply_serial_command(const char* cmd){
   int pulse_val = 0;
 
+  // "st" : 舵角情報と近藤サーボとの通信状態を表示
+  if (cmd[0] == 's' && cmd[1] == 't' && cmd[2] == '\0') {
+    print_steer_info(&rudder);
+    print_steer_info(&elevator);
+    ics_print_status(&rudder);
+    ics_print_status(&elevator);
+    return;
+  }
+
   if (cmd[0] == 'r') {
     if (!parse_positive_int(cmd, 2, &pulse_val)) {
       Serial.println("\n[ERROR] invalid numeric value...");

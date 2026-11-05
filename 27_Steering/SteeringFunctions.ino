@@ -132,27 +132,131 @@ switch(which_und){
 }
 
 
+//==================================================================
+// ジョイスティック読み取り(ノイズ除去 + 断線フェイルセーフ付き)
+//   1. JOY_SAMPLES 回読んで、最大値と最小値を捨てて平均(スパイクノイズ除去)
+//   2. 軽いなまし(1次IIRフィルタ)で細かいふらつきを抑える
+//   3. 配線外れ・断線(0付近や4095付近への張り付き)を検出し暴走を防止
+//==================================================================
+int read_joystick(JoystickInput* joy){
+  long sum = 0;
+  int min_v = 4095;
+  int max_v = 0;
+
+  for (int i = 0; i < JOY_SAMPLES; i++) {
+    int v = analogRead(joy->pin);
+    sum += v;
+    if (v < min_v) min_v = v;
+    if (v > max_v) max_v = v;
+  }
+  int raw = (int)((sum - min_v - max_v) / (JOY_SAMPLES - 2));
+
+#if JOY_FAILSAFE_ENABLE
+  // 断線・短絡チェック (極端な0付近または4095付近の異常値が連続した場合)
+  if (raw <= JOY_DISCONNECT_MIN || raw >= JOY_DISCONNECT_MAX) {
+    if (joy->fail_count < 30000) joy->fail_count++;
+    if (!joy->failsafe && joy->fail_count >= JOY_FAIL_COUNT) {
+      joy->failsafe = true;
+      Serial.print("\n[ALERT] Joystick pin ");
+      Serial.print(joy->pin);
+      Serial.println(" DISCONNECTED! Neutral Failsafe Activated!");
+    }
+  } else {
+    if (joy->failsafe) {
+      joy->failsafe = false;
+      Serial.print("\n[INFO] Joystick pin ");
+      Serial.print(joy->pin);
+      Serial.println(" re-connected. Normal operation resumed.");
+    }
+    joy->fail_count = 0;
+  }
+
+  // フェイルセーフ発動中は中立値(2048)を仮想出力してフル舵角暴走を防止
+  if (joy->failsafe) {
+    return 2048;
+  }
+#endif
+
+  // 初回はそのままの値から始める(起動直後にゆっくり動き出さないように)
+  if (!joy->initialized) {
+    joy->filtered = (long)raw << JOY_IIR_SHIFT;
+    joy->initialized = true;
+  }
+  // filtered は 2^JOY_IIR_SHIFT 倍した値で持っている(整数で精度を落とさないため)
+  joy->filtered += raw - (joy->filtered >> JOY_IIR_SHIFT);
+  return (int)(joy->filtered >> JOY_IIR_SHIFT);
+}
+
+
+//==================================================================
+// トリムスイッチ(チャタリング・ノイズ除去付き)
+//   TRIM_DEBOUNCE_MS の間、同じ状態が続いたときだけ「押された/離された」と判定する
+//   (DebouncedSwitch 構造体は property.h で定義)
+//==================================================================
+static DebouncedSwitch trim_up_sw   = {TRIM_UP_PIN,   false, false, 0};
+static DebouncedSwitch trim_down_sw = {TRIM_DOWN_PIN, false, false, 0};
+
+void trim_switch_setup(){
+  pinMode(TRIM_UP_PIN, INPUT_PULLUP);
+  pinMode(TRIM_DOWN_PIN, INPUT_PULLUP);
+}
+
+static bool read_switch_debounced(DebouncedSwitch* sw){
+  bool raw = (digitalRead(sw->pin) == LOW); //INPUT_PULLUPなので押すとLOW
+  unsigned long now = millis();
+
+  if (raw != sw->last_raw) {
+    sw->last_raw = raw;
+    sw->change_ms = now;
+  }
+  if (raw != sw->pressed && (now - sw->change_ms) >= TRIM_DEBOUNCE_MS) {
+    sw->pressed = raw;
+  }
+  return sw->pressed;
+}
+
+
+//ジョイスティック入力値 -> 近藤サーボ ICSポジション値 (3500~11500) への高精度ダイレクト変換
+//  従来の整数マイクロ秒(us)に丸める処理をやめ、ICS値(1ステップ = 約0.033度単位)で直接補間。
+//  これにより、サーボが5刻みでカクつくことなく、近藤サーボ本来の最高分解能(8000段階)で
+//  指先のわずかな動きに合わせて極めて細かく滑らかに動きます。
+static int input_to_ics_pos(ServoSet* servo_p, int input_val, int neutral_pulse){
+  int input_neutral_min_val = servo_p->input_neutral_val - servo_p->input_neutral_margin_val;
+  int input_neutral_max_val = servo_p->input_neutral_val + servo_p->input_neutral_margin_val;
+
+  input_val = constrain(input_val, servo_p->input_min_val, servo_p->input_max_val);
+
+  // 各設定舵角(us)をICSポジション値に換算
+  long down_pos    = (long)servo_p->down_val * 5;
+  long neutral_pos = (long)neutral_pulse * 5;
+  long up_pos      = (long)servo_p->up_val * 5;
+
+  long target_pos;
+
+  if (input_val <= input_neutral_min_val){
+    target_pos = map((long)input_val, (long)servo_p->input_min_val, (long)input_neutral_min_val, down_pos, neutral_pos);
+  }
+  else if (input_val < input_neutral_max_val){
+    target_pos = neutral_pos;
+  }
+  else {
+    target_pos = map((long)input_val, (long)input_neutral_max_val, (long)servo_p->input_max_val, neutral_pos, up_pos);
+  }
+
+  // サーボごとのリミットパルス範囲(ICS値換算)で保護
+  long min_pos = (long)servo_p->pulse_min_val * 5;
+  long max_pos = (long)servo_p->pulse_max_val * 5;
+  return (int)constrain(target_pos, min_pos, max_pos);
+}
+
+
 //尾翼を動かす関数(ラダー用)
 int move_rudder(ServoSet* servo_p, int input_val){
-  int input_neutral_min_val = 0; //ジョイスティックのニュートラル時の入力値 - 遊び の値
-  int input_neutral_max_val = 0; //ジョイスティックのニュートラル時の入力値 + 遊び の値
-  int pulse_val = 0; //サーボモーターに送信する信号のパルス値
+  int ics_pos = input_to_ics_pos(servo_p, input_val, servo_p->neutral_val);
 
-  input_neutral_min_val = servo_p->input_neutral_val - servo_p->input_neutral_margin_val;
-  input_neutral_max_val = servo_p->input_neutral_val + servo_p->input_neutral_margin_val;
-  
-  if (input_val <= input_neutral_min_val){
-    pulse_val = map(input_val, servo_p->input_min_val, input_neutral_min_val, servo_p->down_val, servo_p->neutral_val);
-  }
-  else if (input_val > input_neutral_min_val && input_val < input_neutral_max_val){
-    pulse_val = servo_p->neutral_val;
-  }
-  else if (input_val >= input_neutral_max_val){
-    pulse_val = map(input_val, input_neutral_max_val, servo_p->input_max_val, servo_p->neutral_val, servo_p->up_val);
-  }
-  //Serial.println(input_val);
-  
-  servo_p->handler.writeMicroseconds(pulse_val);
+  ics_drive_pos(servo_p, ics_pos); //近藤サーボへ最高分解能(1ステップ刻み)でICS送信
+
+  int pulse_val = (int)(ics_pos / 5); //ログや後方互換用のパルス幅換算値[us]
 
   // ログ用グローバルにセット
   if (servo_p->name == RUDDER) {
@@ -166,10 +270,10 @@ int move_rudder(ServoSet* servo_p, int input_val){
 
 //エレベーターを動かす関数(トリム機構付き)
 int move_elevator(ServoSet* servo_p, int input_val){
-  //トリムスイッチの読み取り、ボタン優先、次にシリアルで固定した状態を使用
-  bool trim_up_pressed   = (digitalRead(TRIM_UP_PIN) == LOW);
-  bool trim_down_pressed = (digitalRead(TRIM_DOWN_PIN) == LOW);
-  
+  //トリムスイッチの読み取り(チャタリング除去済み)、ボタン優先、次にシリアルで固定した状態を使用
+  bool trim_up_pressed   = read_switch_debounced(&trim_up_sw);
+  bool trim_down_pressed = read_switch_debounced(&trim_down_sw);
+
   int neutral_val_used;
   if (trim_up_pressed && !trim_down_pressed) {
     neutral_val_used = servo_p->trim_up_val;          // ボタン優先
@@ -183,22 +287,11 @@ int move_elevator(ServoSet* servo_p, int input_val){
     neutral_val_used = servo_p->neutral_val;          // 通常
   }
 
-  int input_neutral_min_val = servo_p->input_neutral_val - servo_p->input_neutral_margin_val;
-  int input_neutral_max_val = servo_p->input_neutral_val + servo_p->input_neutral_margin_val;
-  int pulse_val = 0; //サーボモーターに送信する信号のパルス値
+  int ics_pos = input_to_ics_pos(servo_p, input_val, neutral_val_used);
 
-  if (input_val <= input_neutral_min_val){
-    pulse_val = map(input_val, servo_p->input_min_val, input_neutral_min_val, servo_p->down_val, neutral_val_used);
-  }
-  else if (input_val > input_neutral_min_val && input_val < input_neutral_max_val){
-    pulse_val = neutral_val_used;
-  }
-  else if (input_val >= input_neutral_max_val){
-    pulse_val = map(input_val, input_neutral_max_val, servo_p->input_max_val, neutral_val_used, servo_p->up_val);
-  }
-  //Serial.println(pulse_val);
-  
-  servo_p->handler.writeMicroseconds(pulse_val);
+  ics_drive_pos(servo_p, ics_pos); //近藤サーボへ最高分解能(1ステップ刻み)でICS送信
+
+  int pulse_val = (int)(ics_pos / 5); //ログや後方互換用のパルス幅換算値[us]
 
   // ログ用グローバルにセット
   if (servo_p->name == ELEVATOR) {

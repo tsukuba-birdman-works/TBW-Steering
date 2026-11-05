@@ -86,7 +86,11 @@ void loggerSetup() {
       Serial.print("ログファイルを作成/オープンしました: ");
       Serial.println(filePath);
       // CSV ヘッダ
-      logFile.println("timestamp,servo1_us,servo2_us,joyX,joyY");
+      //  servo*_us      : サーボへの指令(パルス幅[us]換算)
+      //  joyX / joyY    : ジョイスティック入力(フィルタ後)
+      //  servo*_fb_pos  : 近藤サーボが返してきた現在位置(ICS値 3500~11500, -1=返事なし)
+      //  servo*_ics_err : ICS通信エラーの累計回数(増え方でノイズの多さが分かる)
+      logFile.println("timestamp,servo1_us,servo2_us,joyX,joyY,servo1_fb_pos,servo2_fb_pos,servo1_ics_err,servo2_ics_err");
       logFile.flush();
     } else {
       Serial.println("ログファイルのオープンに失敗しました。SDログは無効化します。");
@@ -119,7 +123,9 @@ void loggerLoop() {
   interrupts();
 
   String ts = getTimestampString();
-  String line = ts + "," + String(rudder_pulse) + "," + String(elevator_pulse) + "," + String(rudder_input) + "," + String(elevator_input);
+  String line = ts + "," + String(rudder_pulse) + "," + String(elevator_pulse) + "," + String(rudder_input) + "," + String(elevator_input)
+              + "," + String(rudder.ics.last_feedback_pos) + "," + String(elevator.ics.last_feedback_pos)
+              + "," + String(rudder.ics.err_count) + "," + String(elevator.ics.err_count);
 
   // シリアルにはログ行を出力しない（起動ステータスのみ出力）。SD に書き込めるなら書き込む
   if (sdAvailable && logFile) {

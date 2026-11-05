@@ -5,16 +5,16 @@
 
 
 //参照系
-#include <ESP32Servo.h>
+#include <Arduino.h>
 #include <EEPROM.h>
 #include <Wire.h>
 
 
-//ピン定義(ジョイスティック・サーボ系)
+//==================================================================
+// ピン定義(ジョイスティック・スイッチ系)
+//==================================================================
 #define RUDDER_IN_PIN     A6 //ジョイスティック入力ピン(ラダー) ピン番号34!!
 #define ELEVATOR_IN_PIN   A7 //ジョイスティック入力ピン(エレベーター) ピン番号35!!
-#define RUDDER_OUT_PIN    25 //サーボ出力ピン(ラダー)
-#define ELEVATOR_OUT_PIN  26//サーボ出力ピン(エレベーター)
 
 //トリムスイッチピン定義
 #define TRIM_UP_PIN       16 //トリムアップスイッチ
@@ -27,7 +27,65 @@
 #define SD_MOSI_PIN   23 //SDカードのMOSIピン
 
 
-//マクロ定義(隠語)
+//==================================================================
+// 近藤科学サーボ(ICS) + RS485 通信設定
+//
+//  ESP32 --UART(8E1)--> RS485トランシーバ ==ツイストペア==> RS485トランシーバ
+//        --> ICS変換基板 --> 近藤サーボ(ラダー / エレベーター)
+//
+//  ※ Serial2 の標準ピン(16/17)はトリムスイッチで使っているので、別ピンに割り当てている
+//  ※ 配線を変えたらここだけ直せばよい
+//==================================================================
+#define ICS_SERIAL        Serial2 //ICS通信に使うUART
+#define ICS_TX_PIN        25      //ESP32 TX -> RS485トランシーバ DI
+#define ICS_RX_PIN        26      //ESP32 RX <- RS485トランシーバ RO
+#define ICS_DIR_PIN       27      //送受信切替ピン HIGH=送信 / LOW=受信
+                                  //(RS485トランシーバの DE と /RE をまとめて接続)
+                                  //自動方向切替タイプのRS485モジュールなら -1 にする
+#define ICS_BAUDRATE      115200  //ICSの通信速度。速度を上げるほどノイズに弱くなるので115200推奨
+                                  //(サーボ側の設定もICS Managerで合わせること)
+
+#define ICS_READ_RESPONSE        1    //1=サーボの返事を読んで通信チェックする / 0=送りっぱなし
+                                      //(遠端側で返事を返せない配線なら0にする)
+#define ICS_RESPONSE_TIMEOUT_US  3000 //返事を待つ最大時間[us]
+#define ICS_DIR_SETUP_US         5    //DIRピンをHIGHにしてから送信開始までの待ち[us]
+#define ICS_LOST_COUNT           20   //この回数連続で返事が無ければ「通信断」と判定(20回 = 約0.2秒)
+
+//サーボID(ICS Managerで事前にサーボへ書き込んでおくこと)
+// ラダー=1(00001b), エレベーター=6(00110b) としているのは、
+// ノイズでIDのビットが化けても「もう片方のサーボ」に化けにくいように
+// 2進数で3ビット以上違う番号を選んでいるため。
+// ID 0 は新品サーボの初期IDなので、誤って新品をつないだ時の混乱を避けるため使わない。
+#define RUDDER_ICS_ID     1
+#define ELEVATOR_ICS_ID   6
+
+//ICSポジション値の範囲(近藤サーボ共通: 3500~11500、中心7500)
+#define ICS_POS_MIN       3500
+#define ICS_POS_CENTER    7500
+#define ICS_POS_MAX       11500
+
+
+//==================================================================
+// 制御・ノイズ対策の設定
+//==================================================================
+#define CONTROL_PERIOD_MS  10  //サーボへ指令を送る周期[ms] (100Hz)
+                               //通信が1回化けても次の周期で最新値に上書きされる
+#define JOY_SAMPLES        10  //ジョイスティックを1回読むときのサンプル数(最大・最小を捨てて平均)
+#define JOY_IIR_SHIFT      1   //ジョイスティックのなまし強さ 0=なし / 1=弱い / 2=中 / 3=強い(遅れが増える)
+#define TRIM_DEBOUNCE_MS   20  //トリムスイッチのチャタリング除去時間[ms]
+
+// ジョイスティック断線・異常検出 (フェイルセーフ)
+// 配線が外れてGND(0付近)またはVCC(4095付近)に張り付いた際、
+// 暴走・フル舵角を防いで自動で中立位置(ニュートラル)を保持する安全機能
+#define JOY_FAILSAFE_ENABLE 1   // 1=断線検知フェイルセーフ有効 / 0=無効
+#define JOY_DISCONNECT_MIN  30  // これ以下の値が連続したら断線(GND外れ・短絡)と判定
+#define JOY_DISCONNECT_MAX  4065// これ以上の値が連続したら断線(VCC短絡)と判定
+#define JOY_FAIL_COUNT      15  // 連続何回異常値が出たらフェイルセーフ発動するか (15回 = 約0.15秒)
+
+
+//==================================================================
+// マクロ定義(隠語)
+//==================================================================
 #define RUDDER    0
 #define ELEVATOR  1
 
@@ -45,12 +103,28 @@
 #define ACTIVE    1
 
 
-//構造体定義
+//==================================================================
+// 構造体定義
+//==================================================================
+
+//ICS通信の状態(通信チェック・ログ用)
 typedef struct {
-  Servo handler;      //制御対象
+  unsigned long tx_count;     //送信した回数
+  unsigned long ok_count;     //正しい返事が返ってきた回数
+  unsigned long err_count;    //返事が無かった / 化けていた回数
+  int consecutive_err;        //連続エラー回数
+  int last_cmd_pos;           //最後に送ったICSポジション値
+  int last_feedback_pos;      //サーボから返ってきた現在位置(ICSポジション値, -1=不明)
+  bool lost;                  //通信断と判定中か
+} IcsStatus;
+
+typedef struct {
+  uint8_t ics_id;     //サーボのICS ID
+  bool reverse;       //trueにするとサーボの回転方向を反転する
+  IcsStatus ics;      //通信状態
   int name;           //識別名(隠語)
-  int pulse_min_val;  //サーボの最小制御可能角度(パルス幅で表記)
-  int pulse_max_val;  //サーボの最大制御可能角度(パルス幅で表記)
+  int pulse_min_val;  //サーボの最小制御可能角度(パルス幅[us]換算で表記)
+  int pulse_max_val;  //サーボの最大制御可能角度(パルス幅[us]換算で表記)
   int input_min_val;            //ジョイスティックの最小入力値
   int input_max_val;            //ジョイスティックの最大入力値
   int input_neutral_val;        //ジョイスティックのニュートラル時の入力値
@@ -73,6 +147,24 @@ typedef struct {
   int eepromAddress_trim_down_high; //EEPROMトリムダウン時角度格納アドレス(上位ビット)
 } ServoSet;
 
+//ジョイスティック読み取り用のフィルタ状態
+typedef struct {
+  int pin;          //入力ピン
+  long filtered;    //なまし後の値(内部で使う)
+  bool initialized; //初回読み取り済みか
+  int fail_count;   //異常値(断線疑い)の連続回数
+  bool failsafe;    //現在フェイルセーフ発動中か
+} JoystickInput;
+
+//チャタリング除去付きスイッチの状態
+// (Arduinoの自動プロトタイプ生成の都合で、構造体はすべてこのファイルに書く)
+typedef struct {
+  int pin;
+  bool pressed;           //確定した状態(true=押されている)
+  bool last_raw;          //前回読んだ生の状態
+  unsigned long change_ms;//生の状態が最後に変わった時刻
+} DebouncedSwitch;
+
 // ログ用グローバル（move_* で更新、ロガーが参照する）
 extern volatile int last_rudder_pulse;
 extern volatile int last_elevator_pulse;
@@ -80,16 +172,30 @@ extern volatile int last_rudder_input;
 extern volatile int last_elevator_input;
 
 //プロトタイプ宣言
+// --- SteeringFunctions.ino ---
 void load_EEPROM(ServoSet* servo_p);
 void store_EEPROM(ServoSet* servo_p);
 void update_steer_info(ServoSet* servo_p, int input_mode, int pulse_val);
-void update_steer_info_from_Serial();
-void update_steer_info_from_CTL();
-void alert(float pitch, int sec, unsigned int sound_mode);
 int move_rudder(ServoSet* servo_p, int input_val);
 int move_elevator(ServoSet* servo_p, int input_val);
+int read_joystick(JoystickInput* joy);
+void trim_switch_setup();
+
+// --- SerialFunctions.ino ---
+void update_steer_info_from_Serial();
+void update_steer_info_from_CTL();
 int pickup_int_from_Serial();
 void print_steer_info(ServoSet* servo_p);
+
+// --- IcsServo.ino (近藤サーボ + RS485) ---
+void ics_begin();
+int  ics_us_to_pos(int pulse_us, bool reverse);
+bool ics_set_position(uint8_t id, int pos, int* feedback_pos);
+void ics_drive_pos(ServoSet* servo_p, int pos);
+void ics_drive(ServoSet* servo_p, int pulse_us);
+void ics_print_status(ServoSet* servo_p);
+
+void alert(float pitch, int sec, unsigned int sound_mode);
 
 
 

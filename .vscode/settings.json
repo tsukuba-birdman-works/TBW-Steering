@@ -1,0 +1,20 @@
+{
+  // このリポジトリを VSCode で開いたときの設定(チーム共通)
+  // Arduino IDE と同じ UTF-8 で読み書きして、日本語コメントの文字化けを防ぐ
+
+  // 文字コードは常に UTF-8 (BOMなし)
+  "files.encoding": "utf8",
+  // 文字コードの自動判定はしない(Shift-JIS と誤判定して化けるのを防ぐ)
+  "files.autoGuessEncoding": false,
+
+  // 改行コードは LF にそろえる(既存ファイルと同じ)
+  "files.eol": "\n",
+  // ファイル末尾に改行を入れる
+  "files.insertFinalNewline": true,
+
+  // .ino を C++ として色分けする
+  "files.associations": {
+    "*.ino": "cpp"
+  }
+}
+
