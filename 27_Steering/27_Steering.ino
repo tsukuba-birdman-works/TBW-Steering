@@ -14,8 +14,8 @@ ServoSet rudder;
 ServoSet elevator;
 
 //ジョイスティック入力(ノイズ除去フィルタの状態を持つ)
-JoystickInput rudder_joy   = {RUDDER_IN_PIN,   0, false};
-JoystickInput elevator_joy = {ELEVATOR_IN_PIN, 0, false};
+JoystickInput rudder_joy   = {RUDDER_IN_PIN,   0, false, 0, false};
+JoystickInput elevator_joy = {ELEVATOR_IN_PIN, 0, false, 0, false};
 
 // ログ用変数（move_* で更新され、ロガーが参照する）
 volatile int last_rudder_pulse = 0;

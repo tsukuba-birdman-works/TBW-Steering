@@ -74,6 +74,14 @@
 #define JOY_IIR_SHIFT      1   //ジョイスティックのなまし強さ 0=なし / 1=弱い / 2=中 / 3=強い(遅れが増える)
 #define TRIM_DEBOUNCE_MS   20  //トリムスイッチのチャタリング除去時間[ms]
 
+// ジョイスティック断線・異常検出 (フェイルセーフ)
+// 配線が外れてGND(0付近)またはVCC(4095付近)に張り付いた際、
+// 暴走・フル舵角を防いで自動で中立位置(ニュートラル)を保持する安全機能
+#define JOY_FAILSAFE_ENABLE 1   // 1=断線検知フェイルセーフ有効 / 0=無効
+#define JOY_DISCONNECT_MIN  30  // これ以下の値が連続したら断線(GND外れ・短絡)と判定
+#define JOY_DISCONNECT_MAX  4065// これ以上の値が連続したら断線(VCC短絡)と判定
+#define JOY_FAIL_COUNT      15  // 連続何回異常値が出たらフェイルセーフ発動するか (15回 = 約0.15秒)
+
 
 //==================================================================
 // マクロ定義(隠語)
@@ -144,6 +152,8 @@ typedef struct {
   int pin;          //入力ピン
   long filtered;    //なまし後の値(内部で使う)
   bool initialized; //初回読み取り済みか
+  int fail_count;   //異常値(断線疑い)の連続回数
+  bool failsafe;    //現在フェイルセーフ発動中か
 } JoystickInput;
 
 //チャタリング除去付きスイッチの状態
@@ -181,6 +191,7 @@ void print_steer_info(ServoSet* servo_p);
 void ics_begin();
 int  ics_us_to_pos(int pulse_us, bool reverse);
 bool ics_set_position(uint8_t id, int pos, int* feedback_pos);
+void ics_drive_pos(ServoSet* servo_p, int pos);
 void ics_drive(ServoSet* servo_p, int pulse_us);
 void ics_print_status(ServoSet* servo_p);
 

@@ -89,35 +89,56 @@ int ics_us_to_pos(int pulse_us, bool reverse){
 
 
 //------------------------------------------------------------------
-// サーボからの返事を受け取る
-//   tx : 送ったコマンド(エコー判定に使う)
+// サーボからの返事を受け取る(ノイズ混入に強いスライディング同期)
+//   tx : 送ったコマンド(エコー判定・ID照合に使う)
 //   rx : 受け取った返事3バイトの格納先
 //   戻り値 : true=3バイト受け取れた / false=タイムアウト
 //------------------------------------------------------------------
 static bool ics_read_reply(const uint8_t* tx, uint8_t* rx){
-  uint8_t buf[3];
-  int n = 0;
+  uint8_t ring[6]; //エコー(3バイト)＋返信(3バイト)が重なっても処理できるバッファ
+  int count = 0;
   bool echo_skipped = false;
   unsigned long start_us = micros();
 
   while (micros() - start_us < ICS_RESPONSE_TIMEOUT_US) {
     if (ICS_SERIAL.available() <= 0) continue;
 
-    buf[n++] = (uint8_t)ICS_SERIAL.read();
-    if (n < 3) continue;
+    uint8_t b = (uint8_t)ICS_SERIAL.read();
 
-    // 自分の送信が戻ってきただけ(エコー)なら読み飛ばして本物の返事を待つ
-    // (返事の1バイト目は最上位bitが0なので、送信コマンドと取り違えることはない)
-    if (!echo_skipped && buf[0] == tx[0] && buf[1] == tx[1] && buf[2] == tx[2]) {
-      echo_skipped = true;
-      n = 0;
-      continue;
+    if (count < (int)sizeof(ring)) {
+      ring[count++] = b;
+    } else {
+      // バッファ満杯時は古い1バイトを捨てて左にシフト(スライディング)
+      for (int i = 0; i < (int)sizeof(ring) - 1; i++) ring[i] = ring[i + 1];
+      ring[sizeof(ring) - 1] = b;
     }
 
-    rx[0] = buf[0];
-    rx[1] = buf[1];
-    rx[2] = buf[2];
-    return true;
+    // 1. エコーバック(送信コマンド3バイト)の検出と破棄
+    if (!echo_skipped && count >= 3) {
+      if (ring[0] == tx[0] && ring[1] == tx[1] && ring[2] == tx[2]) {
+        echo_skipped = true;
+        // エコーの3バイトを取り除く
+        int remain = count - 3;
+        for (int i = 0; i < remain; i++) ring[i] = ring[i + 3];
+        count = remain;
+        continue;
+      }
+    }
+
+    // 2. サーボからの返答パケット同期探索
+    //    返答の1バイト目は必ず MSBが0 かつ IDが一致 (tx[0] & 0x7F)
+    //    2・3バイト目はデータなので必ず MSBが0
+    while (count >= 3) {
+      if ((ring[0] == (tx[0] & 0x7F)) && !(ring[1] & 0x80) && !(ring[2] & 0x80)) {
+        rx[0] = ring[0];
+        rx[1] = ring[1];
+        rx[2] = ring[2];
+        return true; // 正常な返答パケットを補足
+      }
+      // 先頭バイトが不正なノイズであれば1バイト捨てて次の同期を探す
+      for (int i = 0; i < count - 1; i++) ring[i] = ring[i + 1];
+      count--;
+    }
   }
   return false;
 }
@@ -199,20 +220,34 @@ static void ics_record_result(ServoSet* servo_p, bool ok, int feedback_pos){
 
 
 //------------------------------------------------------------------
-// サーボを動かす(パルス幅[us]で指定)
-//   ・設定したパルス範囲(pulse_min_val~pulse_max_val)で制限
-//   ・ICSポジション値に変換して送信
-//   ・結果を通信状態に記録
+// サーボを動かす(ICSポジション値 3500~11500 で最高分解能ダイレクト指定)
+//   ・近藤サーボ本来の8000段階分解能(約0.033度単位)を100%引き出して細かく動かします
+//   ・回転方向反転(reverse)を適用
+//   ・安全のため ICS_POS_MIN~ICS_POS_MAX の範囲に必ず制限
+//   ・通信結果を記録
 //------------------------------------------------------------------
-void ics_drive(ServoSet* servo_p, int pulse_us){
-  pulse_us = constrain(pulse_us, servo_p->pulse_min_val, servo_p->pulse_max_val);
-  int pos = ics_us_to_pos(pulse_us, servo_p->reverse);
+void ics_drive_pos(ServoSet* servo_p, int pos){
+  pos = constrain(pos, ICS_POS_MIN, ICS_POS_MAX);
+  if (servo_p->reverse) {
+    pos = ICS_POS_CENTER * 2 - pos; //中心(7500)で折り返す
+  }
+  pos = constrain(pos, ICS_POS_MIN, ICS_POS_MAX);
 
   int feedback_pos = -1;
   bool ok = ics_set_position(servo_p->ics_id, pos, &feedback_pos);
 
   servo_p->ics.last_cmd_pos = pos;
   ics_record_result(servo_p, ok, feedback_pos);
+}
+
+
+//------------------------------------------------------------------
+// サーボを動かす(従来のパルス幅[us]指定用ラッパー)
+//------------------------------------------------------------------
+void ics_drive(ServoSet* servo_p, int pulse_us){
+  pulse_us = constrain(pulse_us, servo_p->pulse_min_val, servo_p->pulse_max_val);
+  int pos = pulse_us * 5;
+  ics_drive_pos(servo_p, pos);
 }
 
 
