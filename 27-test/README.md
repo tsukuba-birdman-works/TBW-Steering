@@ -10,6 +10,7 @@
 
 | 番号・フォルダ名 | テスト対象 | 主な確認項目 |
 |---|---|---|
+| [00_ESP32_Check](00_ESP32_Check/00_ESP32_Check.ino) | **ESP32単体（配線不要）** | **書き込み確認、シリアル送受信、LED点滅、BOOTボタン** |
 | [01_Joystick_Test](01_Joystick_Test/01_Joystick_Test.ino) | ジョイスティック | ADC入力値（最小値・中立値・最大値）、ノイズの揺れ幅 |
 | [02_TrimSwitch_Test](02_TrimSwitch_Test/02_TrimSwitch_Test.ino) | トリムスイッチ | GPIO16/17の入力、チャタリング、押下カウント |
 | [03_IcsServo_RS485_Test](03_IcsServo_RS485_Test/03_IcsServo_RS485_Test.ino) | 近藤科学サーボ + RS485 | RS485送受信切替、ICSコマンド送信、返信受信、ID自動スキャン |
@@ -17,6 +18,23 @@
 | [05_RTC_DS3231_Test](05_RTC_DS3231_Test/05_RTC_DS3231_Test.ino) | RTCモジュール (DS3231) | I2C時刻取得、内蔵温度測定、時刻補正機能 |
 | [06_I2C_Scanner](06_I2C_Scanner/06_I2C_Scanner.ino) | I2Cバス | 接続されている全I2Cデバイスのアドレス検索 (0x68など) |
 | [07_Ics_IdWriter](07_Ics_IdWriter/07_Ics_IdWriter.ino) | 近藤サーボID書き換え器 | **ICS Manager不要**。ESP32だけでサーボのID読み取り・書き込み |
+
+---
+
+## 0. 00_ESP32_Check（ESP32単体 接続・書き込みチェック）
+
+### 目的
+外付け部品やブレッドボード配線を一切使わず、**PCとESP32をUSBケーブル1本でつないだだけ**で「VS Code / Arduino IDE から正常に書き込めるか」「シリアルモニタで双方向通信ができるか」を最初に確認するためのテストです。追加ライブラリも不要です。
+
+### 配線
+- **配線なし**（ESP32とPCをデータ通信対応USBケーブルでつなぐだけ）
+
+### 使い方・確認項目
+1. スケッチを書き込み、シリアルモニタを **115200 bps** で開きます。
+2. 以下の動作が確認できれば、PCとESP32の接続環境は完璧です:
+   - 1秒ごとに `[OK] 稼働中: ○ 秒経過` とカウントアップが表示される（基板にLEDがあればGPIO2のLEDも点滅）
+   - ESP32基板上の **`BOOT`（または `IO0`）ボタン** を押すと、`[BUTTON] 基板上の BOOT ボタンが押されました!` と表示される
+   - シリアルモニタの送信欄から適当な文字（例: `test`）を送ると、`[ECHO] ESP32が受信しました: "test"` と返ってくる（`i` を送るとESP32のチップ情報を再表示します）
 
 ---
 
