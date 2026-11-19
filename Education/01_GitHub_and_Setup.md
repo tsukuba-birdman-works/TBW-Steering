@@ -65,11 +65,14 @@ git clone コピーしたURL
 > VS Code の一番左下を見てください。`main` と書いてあったら、それは「本番用の枝」です。作業を始める前に、必ず **自分用のブランチ** に切り替えましょう。
 
 ### 手順①：最新の状態にして、自分用のブランチを作る
-1. VS Code 左下の **`main`** と書いてある場所をクリックします。
+1. VS Code 左下の **`main`** と表示されている場所をクリックします。
 2. 上に出てくるメニューから **`+ 新しいブランチの作成...`** を選びます。
-3. ブランチ名を入力して Enter を押します。
-   - 練習なら **`practice/自分の名前`**（例：`practice/yamada`）にするのがおすすめです！
-4. 左下の表示が `practice/yamada` に変わっていれば成功です！これで何を書き換えても本番（`main`）は絶対に壊れません。
+3. ブランチ名を入力して `Enter` を押します（半角英数字・`-`・`/` を使うのがルールです）。
+   - 練習用：**`practice/自分の名前`**（例：`practice/yamada`）
+   - 機能追加・改造：**`feature/内容`**（例：`feature/trim-adjust`）
+   - バグ修正・整理：**`fix/内容`**（例：`fix/joystick-noise`）
+4. 左下の表示が新しいブランチ名に変わっていれば成功です！これで何を書き換えても本番（`main`）は絶対に壊れません。
+   - ※すでに作った別のブランチに切り替えたいときも、左下のブランチ名をクリックして一覧から選ぶだけで移動できます。
 
 ### 手順②：ファイルを編集・作成して保存する（`Ctrl + S`）
 プログラムを書いたり編集したりして、`Ctrl + S` でファイルを保存します。
@@ -88,6 +91,8 @@ git clone コピーしたURL
 
 ```powershell
 git switch -c practice/yamada          # ① 新しいブランチを作って移動
+git branch                             # 今あるブランチ一覧と現在地を確認
+git switch main                        # 既存のブランチ（例: main）に移動したいとき
 git status                             # 変更されたファイルを確認
 git add .                              # ③ 変更をステージに乗せる
 git commit -m "ボタンON/OFF練習を作成"   # ④ メッセージをつけてセーブ
@@ -117,10 +122,9 @@ git push -u origin practice/yamada     # ⑤ GitHubへアップロード
 
 ## 7. ESP32 へ書き込む準備をしよう（初回のみ）
 
-次のステップからマイコン（ESP32）を動かします。やりやすい方法をどちらか1つ選んで準備してください。
+次のステップからマイコン（ESP32）を動かします。**Arduino IDE 2.x** を使って書き込めるように準備してください。
 
-- **方法A（VS Code だけで完結）** ：VS Code 左の拡張機能（`Ctrl + Shift + X`）から **`Arduino Maker Workshop`** をインストールし、その中の Boards Manager で **`esp32` (by Espressif Systems)**、Library Manager で **`RTClib` (by Adafruit)** を入れる。
-- **方法B（Arduino IDE と併用）** ：**Arduino IDE 2.x** をインストールして `esp32` ボードと `RTClib` を入れ、コード編集は VS Code・書き込みボタンだけ Arduino IDE を使う。
+- **Arduino IDE 2.x** をインストールし、ボードマネージャで **`esp32` (by Espressif Systems)**、ライブラリマネージャで **`RTClib` (by Adafruit)** を入れる。（コード編集は VS Code・書き込みボタンは Arduino IDE を使うのがおすすめです）
 
 準備できたら、USBケーブル（データ通信対応）で ESP32 をつなぎ、[`27-test/00_ESP32_Check/00_ESP32_Check.ino`](../27-test/00_ESP32_Check/00_ESP32_Check.ino) を書き込んでシリアルモニタ（通信速度 **`115200`**）に文字が出るか試してみましょう！
 （※ `Connecting...` で止まるときは ESP32 基板上の `BOOT` ボタンを1~2秒押してください）
