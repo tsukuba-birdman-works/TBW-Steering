@@ -4,16 +4,16 @@
 
   [概要]
   近藤科学の専用ソフト「ICS Manager」や専用USBアダプターを使わずに、
-  ESP32 と RS485 / ICS変換基板だけでサーボのID確認および変更を行うツールです。
+  ESP32 と Steering_27 / Servo_27 基板だけでサーボのID確認および変更を行うツールです。
 
   [超重要事項]
   IDを書き込む際は、必ず【変更したいサーボを1台だけ】接続してください。
   複数台接続した状態で書き込むと、繋がっている全サーボが同じIDに書き換わってしまいます！
 
   [ピン配置]
-  - ICS TX  : GPIO 25 (RS485 DI へ)
-  - ICS RX  : GPIO 26 (RS485 RO へ)
-  - ICS DIR : GPIO 27 (RS485 DE と /RE をまとめて接続)
+  - ICS TX  : GPIO 25 (MAX3490 DI へ)
+  - ICS RX  : GPIO 26 (MAX3490 RO へ)
+  - ICS DIR : 使わない (MAX3490 に送受信切替ピンは無い)
   
   [通信設定]
   - PCシリアルモニタ : 115200 bps
@@ -25,7 +25,7 @@
 #define ICS_SERIAL    Serial2
 #define ICS_TX_PIN    25
 #define ICS_RX_PIN    26
-#define ICS_DIR_PIN   27
+#define ICS_DIR_PIN   -1 // -1=使わない。DE,/RE端子のあるモジュールで試すときだけピン番号にする
 #define ICS_BAUDRATE  115200
 
 #define TIMEOUT_US    5000

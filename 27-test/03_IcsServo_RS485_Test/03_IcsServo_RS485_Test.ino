@@ -3,14 +3,14 @@
   近藤科学サーボ (ICS 3.5 / 3.6) + RS485 通信テストプログラム
   
   [目的]
-  - ESP32のUART (Serial2: 8E1 115200bps) -> RS485トランシーバ -> ICS変換基板 -> サーボ
+  - ESP32のUART (Serial2: 8E1 115200bps) -> MAX3490(Steering_27基板) -> MAX3490(Servo_27基板) -> サーボ
     の通信経路が正しく疎通しているか確認する。
   - サーボの送受信(位置指令と現在位置のフィードバック返答)をテストする。
   
   [ピン配置]
-  - ICS TX  : GPIO 25 (RS485 DI へ)
-  - ICS RX  : GPIO 26 (RS485 RO へ)
-  - ICS DIR : GPIO 27 (RS485 DE と /RE をまとめて接続。自動切替なら未接続可)
+  - ICS TX  : GPIO 25 (MAX3490 DI へ)
+  - ICS RX  : GPIO 26 (MAX3490 RO へ)
+  - ICS DIR : 使わない (MAX3490 に送受信切替ピンは無い)
   
   [操作方法]
   - シリアルモニタ(115200bps)からコマンドを送信してテストできます。
@@ -29,7 +29,7 @@
 #define ICS_SERIAL       Serial2
 #define ICS_TX_PIN       25
 #define ICS_RX_PIN       26
-#define ICS_DIR_PIN      27 // -1にするとDIRピン制御を無効化
+#define ICS_DIR_PIN      -1 // -1=使わない。DE,/RE端子のあるモジュールで試すときだけピン番号にする
 #define ICS_BAUDRATE     115200
 
 #define ICS_POS_MIN      3500
