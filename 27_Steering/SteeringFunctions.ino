@@ -197,12 +197,12 @@ static DebouncedSwitch trim_up_sw   = {TRIM_UP_PIN,   false, false, 0};
 static DebouncedSwitch trim_down_sw = {TRIM_DOWN_PIN, false, false, 0};
 
 void trim_switch_setup(){
-  pinMode(TRIM_UP_PIN, INPUT_PULLUP);
-  pinMode(TRIM_DOWN_PIN, INPUT_PULLUP);
+  pinMode(TRIM_UP_PIN, INPUT_PULLDOWN);   //離している時やケーブルが抜けた時は LOW(押されていない)になる
+  pinMode(TRIM_DOWN_PIN, INPUT_PULLDOWN);
 }
 
 static bool read_switch_debounced(DebouncedSwitch* sw){
-  bool raw = (digitalRead(sw->pin) == LOW); //INPUT_PULLUPなので押すとLOW
+  bool raw = (digitalRead(sw->pin) == HIGH); //Trim_27 基板は押すと3.3VにつながるのでHIGH
   unsigned long now = millis();
 
   if (raw != sw->last_raw) {

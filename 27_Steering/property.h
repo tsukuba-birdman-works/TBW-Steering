@@ -16,9 +16,10 @@
 #define RUDDER_IN_PIN     A6 //ジョイスティック入力ピン(ラダー) ピン番号34!!
 #define ELEVATOR_IN_PIN   A7 //ジョイスティック入力ピン(エレベーター) ピン番号35!!
 
-//トリムスイッチピン定義
-#define TRIM_UP_PIN       16 //トリムアップスイッチ
-#define TRIM_DOWN_PIN     17 //トリムダウンスイッチ
+//トリムスイッチピン定義(Trim_27 基板の J1 と Steering_27 基板の J4 を、1番どうし・4番どうしでつなぐ前提)
+// ※ 押すと 3.3V(HIGH) になる。ケーブルの並びが逆だと正しく動かない
+#define TRIM_UP_PIN       17 //トリムアップスイッチ  (J4の2番 = Trim_27 の UP 側)
+#define TRIM_DOWN_PIN     16 //トリムダウンスイッチ(J4の3番 = Trim_27 の DOWN 側)
 
 //ピン定義(SDカード系)
 #define SD_CS_PIN      5 //SDカードのCSピン

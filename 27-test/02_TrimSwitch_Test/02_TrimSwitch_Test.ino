@@ -3,20 +3,20 @@
   トリムスイッチ単体テストプログラム
   
   [目的]
-  - トリムUP(GPIO16) と トリムDOWN(GPIO17) のタクトスイッチ/トグルスイッチの動作確認。
-  - チャタリングの発生状況や、正常にLOW(押下) / HIGH(解放) が判定できるか確認する。
+  - トリムUP(GPIO17) と トリムDOWN(GPIO16) のタクトスイッチ/トグルスイッチの動作確認。
+  - チャタリングの発生状況や、正常にHIGH(押下) / LOW(解放) が判定できるか確認する。
   
   [ピン配置]
-  - トリムUP   : GPIO 16 (内部プルアップ INPUT_PULLUP)
-  - トリムDOWN : GPIO 17 (内部プルアップ INPUT_PULLUP)
-  - スイッチの反対側端子 : GND (スイッチを押すとGNDに短絡してLOWになる)
+  - トリムUP   : GPIO 17 (内部プルダウン INPUT_PULLDOWN)
+  - トリムDOWN : GPIO 16 (内部プルダウン INPUT_PULLDOWN)
+  - スイッチの反対側端子 : 3.3V (Trim_27 基板。押すと3.3VにつながってHIGHになる)
   
   [シリアルモニタ]
   - 115200 bps
 */
 
-#define TRIM_UP_PIN    16
-#define TRIM_DOWN_PIN  17
+#define TRIM_UP_PIN    17
+#define TRIM_DOWN_PIN  16
 
 #define DEBOUNCE_MS 20
 
@@ -33,7 +33,7 @@ SwitchTest sw_up   = {TRIM_UP_PIN,   "TRIM UP  ", false, false, 0, 0};
 SwitchTest sw_down = {TRIM_DOWN_PIN, "TRIM DOWN", false, false, 0, 0};
 
 void updateSwitch(SwitchTest* sw) {
-  bool raw = (digitalRead(sw->pin) == LOW);
+  bool raw = (digitalRead(sw->pin) == HIGH);
   unsigned long now = millis();
 
   if (raw != sw->last_raw) {
@@ -59,8 +59,8 @@ void updateSwitch(SwitchTest* sw) {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(TRIM_UP_PIN, INPUT_PULLUP);
-  pinMode(TRIM_DOWN_PIN, INPUT_PULLUP);
+  pinMode(TRIM_UP_PIN, INPUT_PULLDOWN);
+  pinMode(TRIM_DOWN_PIN, INPUT_PULLDOWN);
   delay(1000);
 
   Serial.println("\n===================================");
