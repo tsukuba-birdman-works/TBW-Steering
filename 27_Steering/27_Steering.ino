@@ -39,15 +39,19 @@ static void init_ics_status(IcsStatus* st){
 void setup(){
   //通信系のセットアップ
   Serial.begin(115200);
+
+  // 近藤サーボ(ICS) + RS485 通信の初期化
+  // ※ 必ずSDなどの初期化より先に行うこと。
+  //   MAX3490 は常に送信状態なので、TXピンが決まらない間は不定な信号がサーボへ流れうる。
+  //   先にUARTを開始して、TXを「何も送っていない状態(HIGH)」にしておく。
+  ics_begin();
+
   EEPROM.begin(1024);
   Wire.begin();
 
   // ロガー初期化（SD/RTC ログ）
   extern void loggerSetup();
   loggerSetup();
-
-  // 近藤サーボ(ICS) + RS485 通信の初期化
-  ics_begin();
 
 //ラダーのセットアップ
   Serial.println("\nrudder setup begin.");
