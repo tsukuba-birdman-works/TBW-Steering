@@ -14,8 +14,8 @@ ServoSet rudder;
 ServoSet elevator;
 
 //ジョイスティック入力(ノイズ除去フィルタの状態を持つ)
-JoystickInput rudder_joy   = {RUDDER_IN_PIN,   0, false, 0, false};
-JoystickInput elevator_joy = {ELEVATOR_IN_PIN, 0, false, 0, false};
+JoystickInput rudder_joy   = {RUDDER_IN_PIN,   0, false, 0, false, 2048};
+JoystickInput elevator_joy = {ELEVATOR_IN_PIN, 0, false, 0, false, 2048};
 
 // ログ用変数（move_* で更新され、ロガーが参照する）
 volatile int last_rudder_pulse = 0;
@@ -116,11 +116,16 @@ void setup(){
   //トリムスイッチのセットアップ
   trim_switch_setup();
 
-  //ラダーとエレベーターをニュートラル位置に動かす
+  //ジョイスティックのセットアップ(線が抜けていないかを、サーボを動かす前に確かめる)
+  joystick_setup(&rudder_joy,   rudder.input_neutral_val);
+  joystick_setup(&elevator_joy, elevator.input_neutral_val);
+
+  //ラダーとエレベーターを、今のスティックとトリムの位置に動かす
+  //(飛行中に再起動しても舵が中立に戻らないように、最初の指令からスティックの位置を送る)
   //(サーボの電源が入ってから通信できるまで少しかかるので、返事が来るまで最大約0.5秒くり返す)
   for (int i = 0; i < 50; i++) {
-    move_rudder(&rudder, rudder.input_neutral_val);
-    move_elevator(&elevator, elevator.input_neutral_val);
+    move_rudder(&rudder, read_joystick(&rudder_joy));
+    move_elevator(&elevator, read_joystick(&elevator_joy));
 #if ICS_READ_RESPONSE
     if (rudder.ics.ok_count > 0 && elevator.ics.ok_count > 0) break;
 #else

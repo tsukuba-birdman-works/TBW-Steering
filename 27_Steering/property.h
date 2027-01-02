@@ -196,6 +196,7 @@ typedef struct {
   bool initialized; //初回読み取り済みか
   int fail_count;   //異常値(断線疑い)の連続回数
   bool failsafe;    //現在フェイルセーフ発動中か
+  int neutral_val;  //中立の入力値(フェイルセーフ中はこの値を返す。setup でサーボの input_neutral_val を入れる)
 } JoystickInput;
 
 //チャタリング除去付きスイッチの状態
@@ -234,6 +235,7 @@ void update_steer_info(ServoSet* servo_p, int input_mode, int pulse_val);
 int move_rudder(ServoSet* servo_p, int input_val);
 int move_elevator(ServoSet* servo_p, int input_val);
 int read_joystick(JoystickInput* joy);
+void joystick_setup(JoystickInput* joy, int neutral_val);
 void trim_switch_setup();
 bool trim_switch_pressed(int which); //which = TRIMUP / TRIMDOWN
 
