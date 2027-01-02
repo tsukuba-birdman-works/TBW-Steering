@@ -178,16 +178,26 @@ int read_joystick(JoystickInput* joy){
     joy->initialized = false; //つながり直したら、断線中の値を混ぜずにその時の値から始める
     return joy->neutral_val;
   }
+
+  // 断線を疑っている間(JOY_FAIL_COUNT 回に達するまで)は、直前の舵の位置を保つ
+  // 1つ前ではなく2つ前の値を使うのは、読んでいる途中で線が切れて、
+  // 最後の値だけ中途半端にずれていることがあるため
+  if (joy->fail_count > 0) {
+    return joy->initialized ? joy->prev_out : joy->neutral_val;
+  }
 #endif
 
   // 初回はそのままの値から始める(起動直後にゆっくり動き出さないように)
   if (!joy->initialized) {
     joy->filtered = (long)raw << JOY_IIR_SHIFT;
+    joy->last_out = raw;
     joy->initialized = true;
   }
   // filtered は 2^JOY_IIR_SHIFT 倍した値で持っている(整数で精度を落とさないため)
   joy->filtered += raw - (joy->filtered >> JOY_IIR_SHIFT);
-  return (int)(joy->filtered >> JOY_IIR_SHIFT);
+  joy->prev_out = joy->last_out;
+  joy->last_out = (int)(joy->filtered >> JOY_IIR_SHIFT);
+  return joy->last_out;
 }
 
 //起動時に、最初の指令を送る前に1回呼ぶ
