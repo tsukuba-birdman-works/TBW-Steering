@@ -197,6 +197,8 @@ typedef struct {
   int fail_count;   //異常値(断線疑い)の連続回数
   bool failsafe;    //現在フェイルセーフ発動中か
   int neutral_val;  //中立の入力値(フェイルセーフ中はこの値を返す。setup でサーボの input_neutral_val を入れる)
+  int last_out;     //最後に返した正常な値
+  int prev_out;     //その1つ前に返した正常な値(断線を疑っている間はこの値を返す)
 } JoystickInput;
 
 //チャタリング除去付きスイッチの状態
