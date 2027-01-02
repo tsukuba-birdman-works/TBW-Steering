@@ -90,6 +90,23 @@
 
 
 //==================================================================
+// 起動時チェック(SelfCheck.ino)の設定
+//   チェックは操縦を横から見ているだけで、サーボへ指令は送らない
+//==================================================================
+#define SELFCHECK_AUTO_MS        1500 //操縦が始まってから自動チェックの結果を出すまでの時間[ms]
+#define SELFCHECK_POS_TOLERANCE  150  //指令と現在位置のずれをどこまで許すか(ICS値。150 = 約5度)
+#define SELFCHECK_MIN_TRAVEL     300  //中立からこれ以上動く指令のときだけ「ついてきた」と判定する(ICS値。約10度)
+#define SELFCHECK_FOLLOW_COUNT   5    //何周期続けて合っていれば OK とするか(5回 = 約0.05秒)
+#define SELFCHECK_HOLD_COUNT     100  //倒したまま何周期待ってもついてこなければ NG とするか(100回 = 約1秒)
+
+//時計の状態
+#define RTC_STATE_NONE   0 //見つからない
+#define RTC_STATE_OK     1
+#define RTC_STATE_RESET  2 //電源が失われていて、コンパイル時刻に直した
+#define RTC_STATE_OLD    3 //コンパイル時刻より前になっている(ありえない時刻)
+
+
+//==================================================================
 // マクロ定義(隠語)
 //==================================================================
 #define RUDDER    0
@@ -171,6 +188,18 @@ typedef struct {
   unsigned long change_ms;//生の状態が最後に変わった時刻
 } DebouncedSwitch;
 
+//起動時チェックの途中経過(サーボ1台ぶん)
+typedef struct {
+  unsigned long ok_at_start;  //チェックを始めた時の成功回数
+  unsigned long err_at_start; //チェックを始めた時のエラー回数
+  int follow_count;           //指令と現在位置が合っている連続回数
+  bool at_rest_ok;            //自動チェック中に位置が合ったか
+  int side;                   //スティックを倒している側(-1=中立付近 / 0=値が小さい側 / 1=大きい側)
+  int side_count;             //その側に倒し続けている回数
+  int side_follow_count;      //倒している間に位置が合っている連続回数
+  bool joy_warned;            //スティックの断線扱いを表示済みか
+} SelfCheckServo;
+
 // ログ用グローバル（move_* で更新、ロガーが参照する）
 extern volatile int last_rudder_pulse;
 extern volatile int last_elevator_pulse;
@@ -186,6 +215,7 @@ int move_rudder(ServoSet* servo_p, int input_val);
 int move_elevator(ServoSet* servo_p, int input_val);
 int read_joystick(JoystickInput* joy);
 void trim_switch_setup();
+bool trim_switch_pressed(int which); //which = TRIMUP / TRIMDOWN
 
 // --- SerialFunctions.ino ---
 void update_steer_info_from_Serial();
@@ -200,6 +230,14 @@ bool ics_set_position(uint8_t id, int pos, int* feedback_pos);
 void ics_drive_pos(ServoSet* servo_p, int pos);
 void ics_drive(ServoSet* servo_p, int pulse_us);
 void ics_print_status(ServoSet* servo_p);
+
+// --- SelfCheck.ino (起動時チェック) ---
+void selfcheck_update();
+void selfcheck_restart();
+
+// --- Steering_SDLogger.ino ---
+bool logger_sd_ok();
+int  logger_rtc_state(char* text, int text_size);
 
 void alert(float pitch, int sec, unsigned int sound_mode);
 

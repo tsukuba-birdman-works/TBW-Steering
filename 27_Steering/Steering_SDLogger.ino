@@ -28,6 +28,8 @@ RTC_DS3231 rtc3231;
 File logFile;
 bool sdAvailable = false;
 bool rtcAvailable = false;
+bool sdHeaderWritten = false;     //ログの1行目を実際に書き込めたか(起動時チェック用)
+int rtcState = RTC_STATE_NONE;    //時計の状態(起動時チェック用)
 String folderName;
 DateTime rtcBaseTime;
 unsigned long rtcBaseMillis = 0;
@@ -64,14 +66,19 @@ void loggerSetup() {
   // RTC 初期化: DS3231 のみを使用
   if (rtc3231.begin()) {
     rtcAvailable = true;
+    rtcState = RTC_STATE_OK;
     if (rtc3231.lostPower()) {
       Serial.println("RTC(DS3231) の電源が失われているようです。コンパイル時刻で補正します。");
+      rtcState = RTC_STATE_RESET;
       rtc3231.adjust(DateTime(F(__DATE__), F(__TIME__)));
     } else {
       Serial.println("RTC(DS3231) 初期化に成功しました。");
     }
     rtcBaseTime = rtc3231.now();
     rtcBaseMillis = millis();
+    if (rtcState == RTC_STATE_OK && rtcBaseTime.unixtime() < DateTime(F(__DATE__), F(__TIME__)).unixtime()) {
+      rtcState = RTC_STATE_OLD;
+    }
   } else {
     rtcAvailable = false;
     Serial.println("RTC が見つかりません。内部タイマで代用します。");
@@ -92,6 +99,7 @@ void loggerSetup() {
       //  servo*_ics_err : ICS通信エラーの累計回数(増え方でノイズの多さが分かる)
       logFile.println("timestamp,servo1_us,servo2_us,joyX,joyY,servo1_fb_pos,servo2_fb_pos,servo1_ics_err,servo2_ics_err");
       logFile.flush();
+      sdHeaderWritten = (logFile.size() > 0);
     } else {
       Serial.println("ログファイルのオープンに失敗しました。SDログは無効化します。");
       sdAvailable = false;
@@ -100,6 +108,17 @@ void loggerSetup() {
 
   Serial.print("セットアップ完了。SD:"); Serial.print(sdAvailable ? "OK" : "NO");
   Serial.print("  RTC:"); Serial.println(rtcAvailable ? "OK" : "NO");
+}
+
+//SDカードにログを書けているか(起動した時の結果)
+bool logger_sd_ok() {
+  return sdAvailable && sdHeaderWritten;
+}
+
+//時計の状態を返す。text には今の時刻を入れる
+int logger_rtc_state(char* text, int text_size) {
+  snprintf(text, text_size, "%s", getTimestampString().c_str());
+  return rtcState;
 }
 
 void loggerLoop() {
