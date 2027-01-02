@@ -135,10 +135,11 @@ switch(which_und){
 
 
 //==================================================================
-// ジョイスティック読み取り(ノイズ除去 + 断線フェイルセーフ付き)
+// ジョイスティック読み取り(ノイズ除去 + 断線フェイルセーフ)
 //   1. JOY_SAMPLES 回読んで、最大値と最小値を捨てて平均(スパイクノイズ除去)
 //   2. 軽いなまし(1次IIRフィルタ)で細かいふらつきを抑える
 //   3. 配線外れ・断線(0付近や4095付近への張り付き)を検出し暴走を防止
+//      (JOY_FAILSAFE_ENABLE が 1 のときだけ。今は 0 で切ってある。理由は property.h)
 //==================================================================
 int read_joystick(JoystickInput* joy){
   long sum = 0;
@@ -202,6 +203,7 @@ int read_joystick(JoystickInput* joy){
 
 //起動時に、最初の指令を送る前に1回呼ぶ
 // 線が抜けていたら、ここでフェイルセーフに入れる(最初の指令がフル舵角にならないように)
+// (JOY_FAILSAFE_ENABLE が 0 のときは、線が抜けていても分からない)
 void joystick_setup(JoystickInput* joy, int neutral_val){
   joy->neutral_val = neutral_val;
   for (int i = 0; i < JOY_FAIL_COUNT; i++) {
