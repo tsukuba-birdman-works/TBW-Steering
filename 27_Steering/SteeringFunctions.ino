@@ -222,15 +222,14 @@ static bool read_switch_debounced(DebouncedSwitch* sw){
 //  従来の整数マイクロ秒(us)に丸める処理をやめ、ICS値(1ステップ = 約0.033度単位)で直接補間。
 //  これにより、サーボが5刻みでカクつくことなく、近藤サーボ本来の最高分解能(8000段階)で
 //  指先のわずかな動きに合わせて極めて細かく滑らかに動きます。
-static int input_to_ics_pos(ServoSet* servo_p, int input_val, int neutral_pulse){
+static int input_to_ics_pos(ServoSet* servo_p, int input_val, long neutral_pos){
   int input_neutral_min_val = servo_p->input_neutral_val - servo_p->input_neutral_margin_val;
   int input_neutral_max_val = servo_p->input_neutral_val + servo_p->input_neutral_margin_val;
 
   input_val = constrain(input_val, servo_p->input_min_val, servo_p->input_max_val);
 
-  // 各設定舵角(us)をICSポジション値に換算
+  // 各設定舵角(us)をICSポジション値に換算(中立だけは、トリムを細かく動かすためICS値で受け取る)
   long down_pos    = (long)servo_p->down_val * 5;
-  long neutral_pos = (long)neutral_pulse * 5;
   long up_pos      = (long)servo_p->up_val * 5;
 
   long target_pos;
@@ -254,7 +253,7 @@ static int input_to_ics_pos(ServoSet* servo_p, int input_val, int neutral_pulse)
 
 //尾翼を動かす関数(ラダー用)
 int move_rudder(ServoSet* servo_p, int input_val){
-  int ics_pos = input_to_ics_pos(servo_p, input_val, servo_p->neutral_val);
+  int ics_pos = input_to_ics_pos(servo_p, input_val, (long)servo_p->neutral_val * 5);
 
   ics_drive_pos(servo_p, ics_pos); //近藤サーボへ最高分解能(1ステップ刻み)でICS送信
 
@@ -267,6 +266,31 @@ int move_rudder(ServoSet* servo_p, int input_val){
   }
 
   return (pulse_val);
+}
+
+
+//トリムによる中立位置のずれ(ICS値)を、TRIM_RAMP_MS かけて目標まで動かす関数
+// 途中で目標が変わったら、その時点の位置から新しい目標へ動かし始める
+static long ramp_trim_offset(long target){
+  static float start_offset = 0.0f;       //動き始めの位置
+  static float now_offset = 0.0f;         //今の位置
+  static long last_target = 0;
+  static unsigned long start_ms = 0;
+  unsigned long now = millis();
+
+  if (target != last_target) {
+    start_offset = now_offset;
+    last_target = target;
+    start_ms = now;
+  }
+
+  unsigned long elapsed = now - start_ms;
+  if (elapsed >= (unsigned long)TRIM_RAMP_MS) {
+    now_offset = target;
+  } else {
+    now_offset = start_offset + (target - start_offset) * ((float)elapsed / TRIM_RAMP_MS);
+  }
+  return lroundf(now_offset);
 }
 
 
@@ -289,7 +313,9 @@ int move_elevator(ServoSet* servo_p, int input_val){
     neutral_val_used = servo_p->neutral_val;          // 通常
   }
 
-  int ics_pos = input_to_ics_pos(servo_p, input_val, neutral_val_used);
+  //基準からのずれだけをゆっくり変える(スティックの操作はそのまますぐ効く)
+  long trim_offset = ramp_trim_offset((long)(neutral_val_used - servo_p->neutral_val) * 5);
+  int ics_pos = input_to_ics_pos(servo_p, input_val, (long)servo_p->neutral_val * 5 + trim_offset);
 
   ics_drive_pos(servo_p, ics_pos); //近藤サーボへ最高分解能(1ステップ刻み)でICS送信
 
