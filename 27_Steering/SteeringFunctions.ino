@@ -217,6 +217,11 @@ static bool read_switch_debounced(DebouncedSwitch* sw){
   return sw->pressed;
 }
 
+//チャタリング除去済みの状態を返す(起動時チェック用。更新は move_elevator で行う)
+bool trim_switch_pressed(int which){
+  return (which == TRIMUP) ? trim_up_sw.pressed : trim_down_sw.pressed;
+}
+
 
 //ジョイスティック入力値 -> 近藤サーボ ICSポジション値 (3500~11500) への高精度ダイレクト変換
 //  従来の整数マイクロ秒(us)に丸める処理をやめ、ICS値(1ステップ = 約0.033度単位)で直接補間。
