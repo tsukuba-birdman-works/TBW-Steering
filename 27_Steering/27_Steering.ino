@@ -116,7 +116,7 @@ void setup(){
   //トリムスイッチのセットアップ
   trim_switch_setup();
 
-  //ジョイスティックのセットアップ(線が抜けていないかを、サーボを動かす前に確かめる)
+  //ジョイスティックのセットアップ(断線検知が有効なら、線が抜けていないかをサーボを動かす前に確かめる)
   joystick_setup(&rudder_joy,   rudder.input_neutral_val);
   joystick_setup(&elevator_joy, elevator.input_neutral_val);
 
