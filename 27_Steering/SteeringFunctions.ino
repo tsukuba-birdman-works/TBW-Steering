@@ -12,7 +12,24 @@ static int sanitize_pulse_value(int pulse_val, int min_val, int max_val, int def
   return pulse_val;
 }
 
+//トリム位置を、ニュートラル位置と尾翼の角度(property.h の TAIL_DEG_*)から計算する関数
+// 機首上げの向きは「eu で設定したエレベーター上の位置」がある側とする
+// (eu は UP/DOWN を入れ替えて down_val に保存されるので、down_val の側が機首上げ)
+void calc_trim_positions(ServoSet* servo_p){
+  float nose_up_sign = (servo_p->down_val < servo_p->up_val) ? -1.0f : 1.0f;
+  float us_per_tail_deg = SERVO_DEG_PER_TAIL_DEG * SERVO_US_PER_DEG;
+
+  // 取付角はマイナスほど機首上げなので、(基準 - 目標) が機首上げ方向の角度になる
+  int up_us   = (int)lroundf(nose_up_sign * (TAIL_DEG_NEUTRAL - (TAIL_DEG_NOSE_UP)) * us_per_tail_deg);
+  int down_us = (int)lroundf(nose_up_sign * (TAIL_DEG_NEUTRAL - (TAIL_DEG_NOSE_DOWN)) * us_per_tail_deg);
+
+  servo_p->trim_up_val   = constrain(servo_p->neutral_val + up_us,   servo_p->pulse_min_val, servo_p->pulse_max_val);
+  servo_p->trim_down_val = constrain(servo_p->neutral_val + down_us, servo_p->pulse_min_val, servo_p->pulse_max_val);
+}
+
+
 //EEPROMから舵角情報を読み込む関数
+// トリム位置は保存値を使わず、角度から計算する(以前の機体の値が残っていても影響しない)
 void load_EEPROM(ServoSet* servo_p){
   int up_low = EEPROM.read(servo_p->eepromAddress_up_low);
   int up_high = EEPROM.read(servo_p->eepromAddress_up_high);
@@ -31,14 +48,7 @@ void load_EEPROM(ServoSet* servo_p){
   servo_p->down_val = sanitize_pulse_value(down_raw, servo_p->pulse_min_val, servo_p->pulse_max_val, servo_p->pulse_min_val);
 
   if (servo_p->name == ELEVATOR) {
-    int trim_up_low = EEPROM.read(servo_p->eepromAddress_trim_up_low);
-    int trim_up_high = EEPROM.read(servo_p->eepromAddress_trim_up_high);
-    int trim_down_low = EEPROM.read(servo_p->eepromAddress_trim_down_low);
-    int trim_down_high = EEPROM.read(servo_p->eepromAddress_trim_down_high);
-    int trim_up_raw = trim_up_low + (trim_up_high << 8);
-    int trim_down_raw = trim_down_low + (trim_down_high << 8);
-    servo_p->trim_up_val = sanitize_pulse_value(trim_up_raw, servo_p->pulse_min_val, servo_p->pulse_max_val, servo_p->neutral_val);
-    servo_p->trim_down_val = sanitize_pulse_value(trim_down_raw, servo_p->pulse_min_val, servo_p->pulse_max_val, servo_p->neutral_val);
+    calc_trim_positions(servo_p);
   }
 
   Serial.print(" load up_val : "); Serial.println(servo_p->pulse_min_val + servo_p->pulse_max_val - servo_p->up_val);
@@ -66,17 +76,6 @@ void store_EEPROM(ServoSet* servo_p){
   EEPROM.write(servo_p->eepromAddress_neutral_high, neutral_high);
   EEPROM.write(servo_p->eepromAddress_down_low, down_low);
   EEPROM.write(servo_p->eepromAddress_down_high, down_high);
-
-  if (servo_p->name == ELEVATOR) {
-    byte trim_up_low = servo_p->trim_up_val;
-    byte trim_up_high = servo_p->trim_up_val >> 8;
-    byte trim_down_low = servo_p->trim_down_val;
-    byte trim_down_high = servo_p->trim_down_val >> 8;
-    EEPROM.write(servo_p->eepromAddress_trim_up_low, trim_up_low);
-    EEPROM.write(servo_p->eepromAddress_trim_up_high, trim_up_high);
-    EEPROM.write(servo_p->eepromAddress_trim_down_low, trim_down_low);
-    EEPROM.write(servo_p->eepromAddress_trim_down_high, trim_down_high);
-  }
 
   EEPROM.commit();
 }
@@ -122,6 +121,9 @@ switch(which_und){
     Serial.println("[ERROR] could not find such input mode...");
     break;
 }
+
+  // 基準や舵角が変わったら、トリム位置も計算し直す(etu/etd で固定中は、試している値を残す)
+  if (servo_p->name == ELEVATOR && servo_p->trim_mode == NEUTRAL) calc_trim_positions(servo_p);
 
   //調整後の操舵情報を表示
   print_steer_info(&rudder);
@@ -190,19 +192,19 @@ int read_joystick(JoystickInput* joy){
 
 //==================================================================
 // トリムスイッチ(チャタリング・ノイズ除去付き)
-//   TRIM_DEBOUNCE_MS の間、同じ状態が続いたときだけ「押された/離された」と判定する
+//   TRIM_DEBOUNCE_MS の間、同じ状態が続いたときだけ「入った/切れた」と判定する
 //   (DebouncedSwitch 構造体は property.h で定義)
 //==================================================================
 static DebouncedSwitch trim_up_sw   = {TRIM_UP_PIN,   false, false, 0};
 static DebouncedSwitch trim_down_sw = {TRIM_DOWN_PIN, false, false, 0};
 
 void trim_switch_setup(){
-  pinMode(TRIM_UP_PIN, INPUT_PULLDOWN);   //離している時やケーブルが抜けた時は LOW(押されていない)になる
+  pinMode(TRIM_UP_PIN, INPUT_PULLDOWN);   //切っている時やケーブルが抜けた時は LOW(切れている)になる
   pinMode(TRIM_DOWN_PIN, INPUT_PULLDOWN);
 }
 
 static bool read_switch_debounced(DebouncedSwitch* sw){
-  bool raw = (digitalRead(sw->pin) == HIGH); //Trim_27 基板は押すと3.3VにつながるのでHIGH
+  bool raw = (digitalRead(sw->pin) == HIGH); //Trim_27 基板は入れると3.3VにつながるのでHIGH
   unsigned long now = millis();
 
   if (raw != sw->last_raw) {
@@ -225,15 +227,14 @@ bool trim_switch_pressed(int which){
 //  従来の整数マイクロ秒(us)に丸める処理をやめ、ICS値(1ステップ = 約0.033度単位)で直接補間。
 //  これにより、サーボが5刻みでカクつくことなく、近藤サーボ本来の最高分解能(8000段階)で
 //  指先のわずかな動きに合わせて極めて細かく滑らかに動きます。
-static int input_to_ics_pos(ServoSet* servo_p, int input_val, int neutral_pulse){
+static int input_to_ics_pos(ServoSet* servo_p, int input_val, long neutral_pos){
   int input_neutral_min_val = servo_p->input_neutral_val - servo_p->input_neutral_margin_val;
   int input_neutral_max_val = servo_p->input_neutral_val + servo_p->input_neutral_margin_val;
 
   input_val = constrain(input_val, servo_p->input_min_val, servo_p->input_max_val);
 
-  // 各設定舵角(us)をICSポジション値に換算
+  // 各設定舵角(us)をICSポジション値に換算(中立だけは、トリムを細かく動かすためICS値で受け取る)
   long down_pos    = (long)servo_p->down_val * 5;
-  long neutral_pos = (long)neutral_pulse * 5;
   long up_pos      = (long)servo_p->up_val * 5;
 
   long target_pos;
@@ -257,7 +258,7 @@ static int input_to_ics_pos(ServoSet* servo_p, int input_val, int neutral_pulse)
 
 //尾翼を動かす関数(ラダー用)
 int move_rudder(ServoSet* servo_p, int input_val){
-  int ics_pos = input_to_ics_pos(servo_p, input_val, servo_p->neutral_val);
+  int ics_pos = input_to_ics_pos(servo_p, input_val, (long)servo_p->neutral_val * 5);
 
   ics_drive_pos(servo_p, ics_pos); //近藤サーボへ最高分解能(1ステップ刻み)でICS送信
 
@@ -273,17 +274,42 @@ int move_rudder(ServoSet* servo_p, int input_val){
 }
 
 
+//トリムによる中立位置のずれ(ICS値)を、TRIM_RAMP_MS かけて目標まで動かす関数
+// 途中で目標が変わったら、その時点の位置から新しい目標へ動かし始める
+static long ramp_trim_offset(long target){
+  static float start_offset = 0.0f;       //動き始めの位置
+  static float now_offset = 0.0f;         //今の位置
+  static long last_target = 0;
+  static unsigned long start_ms = 0;
+  unsigned long now = millis();
+
+  if (target != last_target) {
+    start_offset = now_offset;
+    last_target = target;
+    start_ms = now;
+  }
+
+  unsigned long elapsed = now - start_ms;
+  if (elapsed >= (unsigned long)TRIM_RAMP_MS) {
+    now_offset = target;
+  } else {
+    now_offset = start_offset + (target - start_offset) * ((float)elapsed / TRIM_RAMP_MS);
+  }
+  return lroundf(now_offset);
+}
+
+
 //エレベーターを動かす関数(トリム機構付き)
 int move_elevator(ServoSet* servo_p, int input_val){
-  //トリムスイッチの読み取り(チャタリング除去済み)、ボタン優先、次にシリアルで固定した状態を使用
+  //トリムスイッチの読み取り(チャタリング除去済み)、スイッチ優先、次にシリアルで固定した状態を使用
   bool trim_up_pressed   = read_switch_debounced(&trim_up_sw);
   bool trim_down_pressed = read_switch_debounced(&trim_down_sw);
 
   int neutral_val_used;
   if (trim_up_pressed && !trim_down_pressed) {
-    neutral_val_used = servo_p->trim_up_val;          // ボタン優先
+    neutral_val_used = servo_p->trim_up_val;          // スイッチ優先
   } else if (!trim_up_pressed && trim_down_pressed) {
-    neutral_val_used = servo_p->trim_down_val;        // ボタン優先
+    neutral_val_used = servo_p->trim_down_val;        // スイッチ優先
   } else if (servo_p->trim_mode == TRIMUP) {
     neutral_val_used = servo_p->trim_up_val;          // シリアルで固定中
   } else if (servo_p->trim_mode == TRIMDOWN) {
@@ -292,7 +318,9 @@ int move_elevator(ServoSet* servo_p, int input_val){
     neutral_val_used = servo_p->neutral_val;          // 通常
   }
 
-  int ics_pos = input_to_ics_pos(servo_p, input_val, neutral_val_used);
+  //基準からのずれだけをゆっくり変える(スティックの操作はそのまますぐ効く)
+  long trim_offset = ramp_trim_offset((long)(neutral_val_used - servo_p->neutral_val) * 5);
+  int ics_pos = input_to_ics_pos(servo_p, input_val, (long)servo_p->neutral_val * 5 + trim_offset);
 
   ics_drive_pos(servo_p, ics_pos); //近藤サーボへ最高分解能(1ステップ刻み)でICS送信
 

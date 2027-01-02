@@ -17,7 +17,7 @@
 #define ELEVATOR_IN_PIN   A7 //ジョイスティック入力ピン(エレベーター) ピン番号35!!
 
 //トリムスイッチピン定義(Trim_27 基板の J1 と Steering_27 基板の J4 を、1番どうし・4番どうしでつなぐ前提)
-// ※ 押すと 3.3V(HIGH) になる。ケーブルの並びが逆だと正しく動かない
+// ※ スイッチを入れると 3.3V(HIGH) になる。ケーブルの並びが逆だと正しく動かない
 #define TRIM_UP_PIN       17 //トリムアップスイッチ  (J4の2番 = Trim_27 の UP 側)
 #define TRIM_DOWN_PIN     16 //トリムダウンスイッチ(J4の3番 = Trim_27 の DOWN 側)
 
@@ -79,6 +79,24 @@
 #define JOY_SAMPLES        10  //ジョイスティックを1回読むときのサンプル数(最大・最小を捨てて平均)
 #define JOY_IIR_SHIFT      1   //ジョイスティックのなまし強さ 0=なし / 1=弱い / 2=中 / 3=強い(遅れが増える)
 #define TRIM_DEBOUNCE_MS   20  //トリムスイッチのチャタリング除去時間[ms]
+
+// エレベータートリム(水平尾翼の取付角[度]。マイナスほど機首上げ)
+//  基準は「en で合わせたニュートラル位置」。トリム位置は、基準との角度の差から毎回計算する
+//  例: 機首上げ -1.5 - (-0.5) = 基準から -1.0度
+#define TAIL_DEG_NOSE_UP    -1.5f  //トリムUPを入れたとき
+#define TAIL_DEG_NEUTRAL    -0.5f  //基準(ニュートラル)
+#define TAIL_DEG_NOSE_DOWN   0.5f  //トリムDOWNを入れたとき
+
+// ★仮の値★ 尾翼を1度動かすのに、サーボを何度回すか(リンクの比率)
+//  1.0 は「サーボ1度で尾翼1度」という仮定。リンクの設計値か実測値が分かったら、ここだけ直す
+#define SERVO_DEG_PER_TAIL_DEG  1.0f
+
+// トリムを切り替えたとき、新しい位置まで動かすのにかける時間[ms] (0=すぐ動かす)
+//  ゆっくりになるのはトリムによる中立位置のずれだけで、スティックの操作は遅れない
+#define TRIM_RAMP_MS  1000
+
+// サーボ1度あたりのパルス幅換算値[us] (ICS値 8000段階 = 270度、ICS値 = us x 5)
+#define SERVO_US_PER_DEG  ((ICS_POS_MAX - ICS_POS_MIN) / 270.0f / 5.0f)
 
 // ジョイスティック断線・異常検出 (フェイルセーフ)
 // 配線が外れてGND(0付近)またはVCC(4095付近)に張り付いた際、
@@ -164,6 +182,7 @@ typedef struct {
   int eepromAddress_neutral_high;   //EEPROMニュートラル時角度格納アドレス(上位ビット)
   int eepromAddress_down_low;       //EEPROMダウン時角度格納アドレス(下位ビット)
   int eepromAddress_down_high;      //EEPROMダウン時角度格納アドレス(上位ビット)
+  // 以下4つは予約(トリム位置は角度から計算するので、今は読み書きしない)
   int eepromAddress_trim_up_low;    //EEPROMトリムアップ時角度格納アドレス(下位ビット)
   int eepromAddress_trim_up_high;   //EEPROMトリムアップ時角度格納アドレス(上位ビット)
   int eepromAddress_trim_down_low;  //EEPROMトリムダウン時角度格納アドレス(下位ビット)
@@ -183,7 +202,7 @@ typedef struct {
 // (Arduinoの自動プロトタイプ生成の都合で、構造体はすべてこのファイルに書く)
 typedef struct {
   int pin;
-  bool pressed;           //確定した状態(true=押されている)
+  bool pressed;           //確定した状態(true=スイッチが入っている)
   bool last_raw;          //前回読んだ生の状態
   unsigned long change_ms;//生の状態が最後に変わった時刻
 } DebouncedSwitch;
@@ -210,6 +229,7 @@ extern volatile int last_elevator_input;
 // --- SteeringFunctions.ino ---
 void load_EEPROM(ServoSet* servo_p);
 void store_EEPROM(ServoSet* servo_p);
+void calc_trim_positions(ServoSet* servo_p);
 void update_steer_info(ServoSet* servo_p, int input_mode, int pulse_val);
 int move_rudder(ServoSet* servo_p, int input_val);
 int move_elevator(ServoSet* servo_p, int input_val);

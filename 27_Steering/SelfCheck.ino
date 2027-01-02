@@ -9,7 +9,7 @@
 
   [やること]
     1. 自動チェック : 操縦が始まってから約1.5秒間の様子で、部品ごとに OK / 注意 / NG を出す
-    2. 動作チェック : 人がスティックを倒す・トリムを押すと、サーボがついてきたかを1つずつ確かめる
+    2. 動作チェック : 人がスティックを倒す・トリムスイッチを入れると、サーボがついてきたかを1つずつ確かめる
                       (何もしなければ「まだ」のまま待つだけ)
     シリアルで "ck" を送ると最初からやり直す
 
@@ -47,7 +47,7 @@ static int  sc_ng = 0;
 static int  sc_caution = 0;
 static uint8_t sc_done = 0;            //動作チェックで OK になった項目
 static uint8_t sc_warned = 0;          //動作チェックで NG を表示済みの項目
-static bool sc_trim_released[2];       //一度でも「離れている」状態を見たか(押されっぱなしを OK にしないため)
+static bool sc_trim_released[2];       //一度でも「切れている」状態を見たか(入ったままを OK にしないため)
 
 
 //------------------------------------------------------------------
@@ -183,9 +183,9 @@ static void sc_report_auto(){
   bool up = trim_switch_pressed(TRIMUP);
   bool down = trim_switch_pressed(TRIMDOWN);
   if (up && down)      sc_ng_line("トリムスイッチ", "UPとDOWNが両方ONのまま。配線を確認");
-  else if (up)         sc_caution_line("トリムスイッチ", "UPが押されたまま");
-  else if (down)       sc_caution_line("トリムスイッチ", "DOWNが押されたまま");
-  else                 sc_ok("トリムスイッチ", "離れている");
+  else if (up)         sc_caution_line("トリムスイッチ", "UPが入ったまま");
+  else if (down)       sc_caution_line("トリムスイッチ", "DOWNが入ったまま");
+  else                 sc_ok("トリムスイッチ", "両方切れている");
 
   if (logger_sd_ok())  sc_ok("SDカード", "書き込みできた");
   else                 sc_ng_line("SDカード", "使えない。ログは残らない(操縦はできる)");
@@ -201,7 +201,7 @@ static void sc_report_auto(){
   sc_say("[CHECK] 自動チェック 終わり: NG %d件 / 注意 %d件", sc_ng, sc_caution);
 #if ICS_READ_RESPONSE
   sc_say("[CHECK] 次は動作チェック。スティックを左右上下に倒して2秒ずつ止める");
-  sc_say("[CHECK] トリムもUPとDOWNを1回ずつ押す。舵の向きは目で確かめる");
+  sc_say("[CHECK] トリムもUPとDOWNを1回ずつ入れて切る。舵の向きは目で確かめる");
 #endif
 }
 
