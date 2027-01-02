@@ -173,9 +173,10 @@ int read_joystick(JoystickInput* joy){
     joy->fail_count = 0;
   }
 
-  // フェイルセーフ発動中は中立値(2048)を仮想出力してフル舵角暴走を防止
+  // フェイルセーフ発動中は、そのスティックの中立値を返してフル舵角暴走を防止
   if (joy->failsafe) {
-    return 2048;
+    joy->initialized = false; //つながり直したら、断線中の値を混ぜずにその時の値から始める
+    return joy->neutral_val;
   }
 #endif
 
@@ -189,18 +190,38 @@ int read_joystick(JoystickInput* joy){
   return (int)(joy->filtered >> JOY_IIR_SHIFT);
 }
 
+//起動時に、最初の指令を送る前に1回呼ぶ
+// 線が抜けていたら、ここでフェイルセーフに入れる(最初の指令がフル舵角にならないように)
+void joystick_setup(JoystickInput* joy, int neutral_val){
+  joy->neutral_val = neutral_val;
+  for (int i = 0; i < JOY_FAIL_COUNT; i++) {
+    read_joystick(joy);
+    if (joy->fail_count == 0) break; //正常な値が読めた
+  }
+  joy->initialized = false; //ここで読んだ値は混ぜず、最初の指令はその時の値から始める
+}
+
 
 //==================================================================
 // トリムスイッチ(チャタリング・ノイズ除去付き)
 //   TRIM_DEBOUNCE_MS の間、同じ状態が続いたときだけ「入った/切れた」と判定する
 //   (DebouncedSwitch 構造体は property.h で定義)
 //==================================================================
+static bool read_switch_debounced(DebouncedSwitch* sw);
+
 static DebouncedSwitch trim_up_sw   = {TRIM_UP_PIN,   false, false, 0};
 static DebouncedSwitch trim_down_sw = {TRIM_DOWN_PIN, false, false, 0};
 
 void trim_switch_setup(){
   pinMode(TRIM_UP_PIN, INPUT_PULLDOWN);   //切っている時やケーブルが抜けた時は LOW(切れている)になる
   pinMode(TRIM_DOWN_PIN, INPUT_PULLDOWN);
+
+  //入れたまま起動した場合に、最初の指令からトリムが効くように、ここで状態を確定させる
+  for (int i = 0; i < TRIM_DEBOUNCE_MS + 5; i++) {
+    read_switch_debounced(&trim_up_sw);
+    read_switch_debounced(&trim_down_sw);
+    delay(1);
+  }
 }
 
 static bool read_switch_debounced(DebouncedSwitch* sw){
@@ -276,12 +297,21 @@ int move_rudder(ServoSet* servo_p, int input_val){
 
 //トリムによる中立位置のずれ(ICS値)を、TRIM_RAMP_MS かけて目標まで動かす関数
 // 途中で目標が変わったら、その時点の位置から新しい目標へ動かし始める
+// 起動して最初の1回だけは、すぐ目標の位置から始める(飛行中に再起動しても尾翼が動かないように)
 static long ramp_trim_offset(long target){
   static float start_offset = 0.0f;       //動き始めの位置
   static float now_offset = 0.0f;         //今の位置
   static long last_target = 0;
   static unsigned long start_ms = 0;
+  static bool first = true;
   unsigned long now = millis();
+
+  if (first) {
+    first = false;
+    start_offset = now_offset = target;
+    last_target = target;
+    start_ms = now;
+  }
 
   if (target != last_target) {
     start_offset = now_offset;
