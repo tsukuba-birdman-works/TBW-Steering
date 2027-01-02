@@ -3,6 +3,8 @@
 このリポジトリは、電装班の操舵に関するプログラムを管理するためのものです。
 運用ルール追加・代替わりの際にこのmdを更新してください
 
+部品ごとの動作テスト（`27-test`）と練習用の教材（`Education`）は、別のリポジトリ [TBW-Steering-test-Education](https://github.com/tsukuba-birdman-works/TBW-Steering-test-Education) にあります。
+
 ##  運用ルール
 
 プログラムを作成・更新する際は、以下のルールに従ってください。
