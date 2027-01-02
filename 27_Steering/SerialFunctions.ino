@@ -46,6 +46,12 @@ static void apply_serial_command(const char* cmd){
     return;
   }
 
+  // "ck" : 起動時チェックを最初からやり直す
+  if (cmd[0] == 'c' && cmd[1] == 'k' && cmd[2] == '\0') {
+    selfcheck_restart();
+    return;
+  }
+
   if (cmd[0] == 'r') {
     if (!parse_positive_int(cmd, 2, &pulse_val)) {
       Serial.println("\n[ERROR] invalid numeric value...");

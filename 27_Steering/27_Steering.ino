@@ -149,6 +149,7 @@ void setup(){
   Serial.println(" elevator trim(fix) : TRIMUP/TRIMDOWN -> [etu/etd]+(number)");
   Serial.println(" elevator trim(release) : send [en]+(neutral pulse)");
   Serial.println(" status (steer + ICS communication) : [st]");
+  Serial.println(" check again : [ck]");
   Serial.println(" (Ex) => \"etu1500\" means \"ELEVATOR TRIMUP fixed at 1500us\"");
   Serial.println(" (Ex) => \"en1450\"  means \"ELEVATOR trim released, neutral=1450us\"");
 }
@@ -168,6 +169,8 @@ void loop(){
 
     move_rudder(&rudder, read_joystick(&rudder_joy));       //ラダーを動かす
     move_elevator(&elevator, read_joystick(&elevator_joy)); //エレベーターを動かす
+
+    selfcheck_update(); //起動時チェック(見ているだけ。サーボへ指令は送らない)
   }
 
   // ロガー更新（非ブロッキング）
