@@ -113,6 +113,9 @@ void setup(){
   elevator.trim_mode = NEUTRAL; // 起動時はトリム固定なし
   Serial.println("elevator setup completed.");
 
+  //ジョイスティックの中立と両端の値: "jcal" で測って保存した値があれば、上の input_* の代わりに使う
+  joystick_calibration_load();
+
   //トリムスイッチのセットアップ
   trim_switch_setup();
 
@@ -155,6 +158,7 @@ void setup(){
   Serial.println(" elevator trim(release) : send [en]+(neutral pulse)");
   Serial.println(" status (steer + ICS communication) : [st]");
   Serial.println(" check again : [ck]");
+  Serial.println(" joystick calibration : start -> [jcal], back to default -> [jreset]");
   Serial.println(" (Ex) => \"etu1500\" means \"ELEVATOR TRIMUP fixed at 1500us\"");
   Serial.println(" (Ex) => \"en1450\"  means \"ELEVATOR trim released, neutral=1450us\"");
 }
@@ -172,8 +176,12 @@ void loop(){
   if (now_ms - last_control_ms >= CONTROL_PERIOD_MS) {
     last_control_ms = now_ms;
 
-    move_rudder(&rudder, read_joystick(&rudder_joy));       //ラダーを動かす
-    move_elevator(&elevator, read_joystick(&elevator_joy)); //エレベーターを動かす
+    int rudder_input = read_joystick(&rudder_joy);
+    int elevator_input = read_joystick(&elevator_joy);
+    joystick_calibration_update(&rudder_input, &elevator_input); //スティックの測定中だけ、舵を中立で保つ
+
+    move_rudder(&rudder, rudder_input);       //ラダーを動かす
+    move_elevator(&elevator, elevator_input); //エレベーターを動かす
 
     selfcheck_update(); //起動時チェック(見ているだけ。サーボへ指令は送らない)
   }

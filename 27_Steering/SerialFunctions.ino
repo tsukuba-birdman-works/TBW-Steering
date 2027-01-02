@@ -37,10 +37,30 @@ static bool parse_positive_int(const char* s, int start_idx, int* out_val){
 static void apply_serial_command(const char* cmd){
   int pulse_val = 0;
 
+  // スティックの測定中は、何が送られてきても中止だけする(舵角の設定などは実行しない)
+  if (joystick_calibration_active()) {
+    joystick_calibration_cancel("シリアルで入力があった");
+    return;
+  }
+
+  // "jcal" : スティックの中立と両端を測って保存する
+  // (打ち間違いや文字化けで始まらないように、ほかのコマンドより長くしてある)
+  if (strcmp(cmd, "jcal") == 0) {
+    joystick_calibration_start();
+    return;
+  }
+
+  // "jreset" : 保存したスティックの値を消して、プログラムに書いてある値に戻す
+  if (strcmp(cmd, "jreset") == 0) {
+    joystick_calibration_reset();
+    return;
+  }
+
   // "st" : 舵角情報と近藤サーボとの通信状態を表示
   if (cmd[0] == 's' && cmd[1] == 't' && cmd[2] == '\0') {
     print_steer_info(&rudder);
     print_steer_info(&elevator);
+    print_joystick_info();
     ics_print_status(&rudder);
     ics_print_status(&elevator);
     return;

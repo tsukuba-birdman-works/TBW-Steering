@@ -117,6 +117,12 @@ void selfcheck_restart(){
 }
 
 
+//自動チェックの結果を出し終えたか(スティックの測定を始めてよいかの判断に使う)
+bool selfcheck_auto_done(){
+  return sc_auto_done;
+}
+
+
 //サーボの返事が、いまの指令の位置とほぼ同じか
 static bool sc_is_following(const ServoSet* s){
   if (s->ics.consecutive_err > 0 || s->ics.last_feedback_pos < 0) return false;

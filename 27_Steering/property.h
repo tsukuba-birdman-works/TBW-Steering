@@ -123,6 +123,27 @@
 #define SELFCHECK_FOLLOW_COUNT   5    //何周期続けて合っていれば OK とするか(5回 = 約0.05秒)
 #define SELFCHECK_HOLD_COUNT     100  //倒したまま何周期待ってもついてこなければ NG とするか(100回 = 約1秒)
 
+//==================================================================
+// スティックの自動測定(JoystickCalibration.ino、シリアルコマンド "jcal")の設定
+//   ★実機で試していない仮の値★
+//==================================================================
+#define JCAL_NEUTRAL_MS      2000 //手を放して中立を測る時間[ms]
+#define JCAL_SETTLE_MS       500  //そのうち、落ち着くのを待って数えない最初の時間[ms]
+#define JCAL_SWEEP_MS        8000 //左右上下いっぱいに倒す時間[ms]
+#define JCAL_RETURN_MS       5000 //最後に中立へ戻るのを待つ最大時間[ms]
+#define JCAL_RETURN_COUNT    50   //何周期続けて中立にあれば「戻った」とするか(50回 = 約0.5秒)
+#define JCAL_BLEND_MS        500  //舵を中立で止めるとき・操縦に戻すときに、切り替えにかける時間[ms]
+#define JCAL_NEUTRAL_SPREAD  100  //中立を測っている間のふらつきをどこまで許すか
+#define JCAL_NEUTRAL_LOW     1000 //中立としてありえる値の範囲(外れたら保存しない)
+#define JCAL_NEUTRAL_HIGH    3095
+#define JCAL_MIN_TRAVEL      1200 //中立から端まで、これ以上動かなければ保存しない
+                                  //(端が0や4095付近まで行く見込みで決めた。届かないスティックなら小さくする)
+#define JCAL_END_INSET       20   //測った端より、これだけ内側を端とする
+
+//保存場所(0~15番地は舵角で使っている。ここから16バイト = 16~31番地を使う)
+#define JCAL_EEPROM_ADDRESS  16
+#define JCAL_EEPROM_MARK     0x4A43 //保存済みの目印
+
 //時計の状態
 #define RTC_STATE_NONE   0 //見つからない
 #define RTC_STATE_OK     1
@@ -228,6 +249,24 @@ typedef struct {
   bool joy_warned;            //スティックの断線扱いを表示済みか
 } SelfCheckServo;
 
+//スティックの中立と両端の値
+typedef struct {
+  int min_val;
+  int neutral_val;
+  int max_val;
+} JcalRange;
+
+//スティックの測定の途中経過(1軸ぶん)
+typedef struct {
+  JcalRange range;  //測った値
+  long sum;         //中立の平均を出すための合計
+  int count;
+  int low;          //中立を測っている間の最小と最大(ふらつきの確認用)
+  int high;
+  int prev1;        //1つ前と2つ前の値(-1=まだ無い)
+  int prev2;
+} JcalAxis;
+
 // ログ用グローバル（move_* で更新、ロガーが参照する）
 extern volatile int last_rudder_pulse;
 extern volatile int last_elevator_pulse;
@@ -264,6 +303,16 @@ void ics_print_status(ServoSet* servo_p);
 // --- SelfCheck.ino (起動時チェック) ---
 void selfcheck_update();
 void selfcheck_restart();
+bool selfcheck_auto_done();
+
+// --- JoystickCalibration.ino (スティックの自動測定) ---
+void joystick_calibration_load();
+void joystick_calibration_start();
+void joystick_calibration_cancel(const char* reason);
+void joystick_calibration_reset();
+bool joystick_calibration_active();
+void joystick_calibration_update(int* rudder_input, int* elevator_input);
+void print_joystick_info();
 
 // --- Steering_SDLogger.ino ---
 bool logger_sd_ok();
